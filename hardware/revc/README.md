@@ -1,6 +1,6 @@
 # FDD Synth Duo rev C board
 
-The integrated board: the RP2350B with its flash and PSRAM, the microSD socket, the floppy interface, the MAX98357A amp, and power from the floppy power connector or USB-C, on rev B's outline (the HDD Synth MK5's). The design and the reasons for it are in [docs/pcb-revc.md](../../docs/pcb-revc.md); the sled that fits it in a 3.5-inch bay is [hardware/mount/fddsynthpro_bay.scad](../mount/fddsynthpro_bay.scad).
+The integrated board: the RP2350B with its flash and PSRAM, the microSD socket, the floppy interface, the MAX98357A amp, and power from the floppy power connector or USB-C, on rev B's outline (the HDD Synth MK5's). The design and the reasons for it are in [docs/pcb-revc.md](../../docs/pcb-revc.md); the sled that fits it in a 3.5-inch bay is [3d/bay-sled/fddsynthpro_bay.scad](../../3d/bay-sled/fddsynthpro_bay.scad).
 
 Status: **not reviewed, not ordered.** The schematic passes ERC with 0 violations, and its netlist test passes. The board is placed and autorouted: DRC with schematic parity finds 0 unconnected items and 0 parity issues; its 7 warnings are connector outlines overhanging the edge, as meant. `build.sh` rebuilds and checks it all.
 

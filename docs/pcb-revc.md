@@ -4,7 +4,7 @@ Rev B is a carrier for the Olimex BB48R, with the amp, OLED and encoder on flyin
 
 Rev C puts everything on one board, as HDDSynthPro does: the RP2350B and its support parts, PSRAM, the microSD socket, the MAX98357A amp, power from the floppy power connector or USB-C, and pin 2 wired. It keeps rev B's outline, and a 3D-printed sled fits it in a 3.5-inch drive bay.
 
-Status (8 Nov 2026): **the schematic is done (0 ERC violations, and `firmware/host/tests/test_revc_schematic.py` checks it against `config.h`); the board is placed and autorouted: DRC finds 0 unconnected items and 0 differences from the schematic. It needs a review by eye before ordering.** The files are in [hardware/revc/](../hardware/revc/README.md), the sled in [hardware/mount/](../hardware/mount/).
+Status (8 Nov 2026): **the schematic is done (0 ERC violations, and `firmware/host/tests/test_revc_schematic.py` checks it against `config.h`); the board is placed and autorouted: DRC finds 0 unconnected items and 0 differences from the schematic. It needs a review by eye before ordering.** The files are in [hardware/revc/](../hardware/revc/README.md), the sled in [3d/bay-sled/](../3d/bay-sled/).
 
 ## What was decided
 
@@ -117,7 +117,7 @@ All heights are from the bottom of the bay.
   - an easter egg: the "Don't copy that floppy" sign (`media/dont-copy-that-floppy.png`, 26 × 12.8 mm, also by `make_logo.py`), under the PSRAM and the power parts, the one patch there clear of through-hole pads.
   - a second: DOS's "Abort, Retry, Fail?", vertical, beside the floppy header's pins.
 
-**The sled** ([hardware/mount/fddsynthpro_bay.scad](../hardware/mount/fddsynthpro_bay.scad)) is parametric OpenSCAD, printed in PETG:
+**The sled** ([3d/bay-sled/fddsynthpro_bay.scad](../3d/bay-sled/fddsynthpro_bay.scad)) is parametric OpenSCAD, printed in PETG:
 
 - **The board** stands on four 3 mm bosses at its M3 holes, 15 mm behind the bezel. Nothing else touches its underside, so the through-hole pins stay clear.
 - **Each side** has a low rail and a wall block around each of the bay's side holes (M3 heat-set inserts). The middle of each side stays open for the microSD card and the USB-C plug.
@@ -136,7 +136,7 @@ All heights are from the bottom of the bay.
 
   Floppy drives don't always follow SFF-8301, so measure an old floppy drive or the case before printing.
 
-It renders as one closed solid (OpenSCAD 2021.01), exported for the slicer as [fddsynthpro_bay.3mf](../hardware/mount/fddsynthpro_bay.3mf): print it as it loads, floor on the bed, no supports. It hasn't been printed yet; check it against a real bay, and the board with `show_board = true`, first.
+It renders as one closed solid (OpenSCAD 2021.01), exported for the slicer as [fddsynthpro_bay.3mf](../3d/bay-sled/fddsynthpro_bay.3mf): print it as it loads, floor on the bed, no supports. It hasn't been printed yet; check it against a real bay, and the board with `show_board = true`, first.
 
 ## Parts (LCSC, checked 8 Nov 2026)
 
