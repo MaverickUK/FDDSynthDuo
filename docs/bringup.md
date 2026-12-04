@@ -2,6 +2,8 @@
 
 Hardware day, in order. Each step either passes or tells you what to fix before the next one. The wiring itself is in [wiring.md](wiring.md).
 
+Steps 1–4 are for rev B, the BB48R on its carrier. For rev C, the integrated board, start with [Rev C](#rev-c-the-integrated-board), then carry on from step 5.
+
 The parts are in [parts.md](parts.md). You'll need: a multimeter with a continuity beeper, the Mac, the Feather RP2040 with its Floppy FeatherWing, a **BB48R** (the BB48 with PSRAM and the microSD slot; a plain BB48 doesn't match the pin map), and ideally the reference floppy drive with a 5 V 2 A supply.
 
 ## 1. Before any power
@@ -160,6 +162,36 @@ Note the numbers in `docs/plan.md`, under the open questions.
 ## 15. Real computers
 
 Once the rig tests pass: a PC, then an Amiga, in [hardware-tests.md](hardware-tests.md).
+
+## Rev C: the integrated board
+
+Rev C ([pcb-revc.md](pcb-revc.md)) has the RP2350B, PSRAM, microSD and amp on the board, so there's nothing to wire but the panel. Its build is `revc`: the drive build under its own name.
+
+Viewed from above with the silkscreen the right way up, J1 (floppy) is on the right, the SD slot on the left, USB-C on the bottom edge, and the panel headers along the top. Every header's pin 1 is on its left, the square pad.
+
+1. **First power, USB-C only** (no floppy power, no cable). A new board's flash is empty, so the Mac should show an **RP2350** drive at once; allow the accessory if macOS asks.
+   - If nothing appears at all (no drive, no `RP2350 Boot` in `ioreg -p IOUSB`), but macOS's port shows a connection, the board has power but the RP2350 isn't running. Measure `+5V`, `+3V3` (U7) and `+1V1` (at L1) against a working board. If those are fine, try BOOTSEL (SW1) held while you press RESET (SW2).
+2. **Flash:** `pio run -e revc -t upload`. The board comes back as **FDDSynthPro**; allow the accessory again before its serial port appears.
+3. **Console checks:**
+   - `h`: `READY FDDSynthDuo <version> slice5`.
+   - `s`: `core1=5`, and `cached=160/160` (the disk is in PSRAM).
+   - `i` and `l`: with a card in, the remembered image and the card's list (the card is read at power-on, so restart with `!` after inserting one).
+   - `p`: every input `OFF`.
+4. **Sound:** a speaker on J5 (JST-PH), then `d`, `d`: an eject and an insert.
+5. **Panel** (power off to plug in):
+   - OLED on J2: GND, 3.3 V, SCL, SDA. Check the module's own pin labels first: some put VCC first. `s` should show `oled=1` and `frames` counting.
+   - Encoder on J3: A, B, SW, 3.3 V, GND (a KY-040's CLK, DT, SW, +, GND). If it turns the wrong way, swap A and B.
+   - Button on J4: ACTION_BTN, GND.
+6. **The host:** J7 (PC term) **off** for the FeatherWing, on for a real PC. Power the board before the Feather and unplug the Feather first. Then the rig tests, from step 5 above, with `PIO_ENV=revc`.
+
+### Results: 4 December 2026
+
+- **Board 1:** dead on USB. macOS saw its CC resistors, but nothing on D+/D−: the RP2350 isn't running. The design checks out (the second board works), so it's an assembly fault; not yet measured.
+- **Board 2:** USB, flash, PSRAM, microSD, the amp and speaker and the OLED all work (`draw_us_max` 1.5 ms).
+  - Rig tests against the Feather (0.25.0-dev.4): slices 1, 2 and 5 pass, which covers the SN7407 outputs and J1.
+  - Slice 4's `test_every_step_is_heard` failed once on 80 steps against 79. The Feather asserts select and STEP for 15 µs at a command's start, which the trace counts as a step. Rev B failed the same way on 4 November.
+  - Slice 3 failed only because `~/fdd-images/FREEDOS.IMG` was older than the card's.
+  - Not yet tested: the encoder and button, floppy power, and a real PC or Amiga.
 
 ## If something fails
 
