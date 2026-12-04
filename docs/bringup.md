@@ -191,7 +191,9 @@ Viewed from above with the silkscreen the right way up, J1 (floppy) is on the ri
   - Rig tests against the Feather (0.25.0-dev.4): slices 1, 2 and 5 pass, which covers the SN7407 outputs and J1.
   - Slice 4's `test_every_step_is_heard` failed once on 80 steps against 79. The Feather asserts select and STEP for 15 µs at a command's start, which the trace counts as a step. Rev B failed the same way on 4 November.
   - Slice 3 failed only because `~/fdd-images/FREEDOS.IMG` was older than the card's.
-  - Not yet tested: the encoder and button, floppy power, and a real PC or Amiga.
+  - The encoder works.
+  - The same evening, on the Evesham: POST, reads, disk changes, a 300 KB write compared with `FC /B`, `FORMAT A: /U` with every track verified first time, and FDDBench with 0 errors and 0 retries ([hardware-tests.md](hardware-tests.md#results-the-evesham-with-rev-c-4-december-2026-0250-dev4)).
+  - Not yet tested: the action button, floppy power alone, and an Amiga.
 
 ## If something fails
 

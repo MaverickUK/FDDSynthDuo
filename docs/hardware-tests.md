@@ -49,7 +49,7 @@ Copies of all of them are in `~/fdd-images`, to check against afterwards and to 
 | 8 | **Disk change:** console `]` (next image: `DOS720.IMG`), then `DIR A:` | The 720 KB disk's listing, not the old one. If DOS shows the old listing, DSKCHG (pin 34) isn't reaching the PC |
 | 9 | `CHKDSK A:` on the 720 KB disk | No errors; 730,112 bytes total |
 | 10 | Console `d` (eject), `DIR A:` | "Not ready reading drive A" (Abort). `d` again puts it back |
-| 11 | Swap to `RAND1440.IMG` (`]`/`[`, `i` to check), `FORMAT A:` | Formats all 80 cylinders; a track write each, so watch `s` afterwards for write faults |
+| 11 | Swap to `RAND1440.IMG` (`]`/`[`, `i` to check), `FORMAT A: /U` | Formats all 80 cylinders; a track write each, so watch `s` afterwards for write faults: `written` rises by about 2,900. Without `/U`, DOS 5 and later only read every track and rewrite the boot sector, FATs and root directory (about 100 sectors), since the disk is already formatted |
 | 12 | Copy files onto the new disk, `CHKDSK A:` | No errors |
 | 13 | Soak: a batch file that copies and compares in a loop for an hour or overnight | No errors, no hangs |
 | 14 | `COPY A:\FDDBENCH.EXE C:\`, then `C:\FDDBENCH A:` ([FDDBench](https://github.com/MaverickUK/FDDBench), on `DOS1440.IMG`): **A** for every read scenario, then **B** for the benchmark | No read errors; the benchmark shows 300 RPM (its PC timer line says how far the PC's own timer is out, and corrects for it), 0 errors and 0 retries. Run from C:, its log doesn't write to the disk under test |
@@ -75,6 +75,35 @@ The log checker's only complaints were the flash to 0.23.8 (a restart it wasn't 
 **With a real drive on the Evesham** (the afternoon; FDDBench 0.3.2, its log from C:, a Voice Memo): every scenario took the same time as on FDD Synth Duo to within about a second, and the benchmark gave 296.6 RPM (202.3 ms), 1.50 rev a track, 29.6 KB/s, track-to-track 33.2 ms, full stroke 436.4 ms, average access 267.0 ms, 0 / 0. By the phone's clock the drive turns at 299.2 RPM (a sequential read's cylinders 0.6016 s apart, three revolutions each). The memo's seeks became `firmware/samples/RealDrive/seek.wav` ([recording.md](recording.md)). The Evesham's date had reset to 2000-01-01 by then: its CMOS battery may be low.
 
 Next on this PC: FDDBench 0.4.1 on both drives (copy it to C: first), for the timer check; FORMAT on 0.23.10, which should verify every track first time.
+
+### Results: the Evesham with rev C, 4 December 2026 (0.25.0-dev.4)
+
+The first test of rev C, the integrated board ([pcb-revc.md](pcb-revc.md)), in a real PC: the `revc` build, as A: past the twist, J7 closed, DOS from the IDE Synth Bay (HDDSynthPro 0.36.0-cd.3, `ICL386.IMG`) as C:. Both boards were on the Mac's USB for their consoles. Logs: `firmware/host/runs/realhw-20261204-2200-revc.log`, and the IDE Synth Bay's `HDDSynthPro/host/runs/retro-20261204-2200-evesham-fddduo-revc-0.36.0-cd.3.log`.
+
+| # | Result |
+|---|---|
+| Power-on | **The Evesham didn't start at first:** a blank screen and no POST beep. It stayed that way with FDD Synth Duo's cable out, and then with the IDE Synth Bay's out as well, so it wasn't the boards. Each board's log showed the PC coming on (`host on`; the IDE Synth Bay saw a 7 ms RESET# pulse 4 s after power-on) and then no access at all. It then beeped and booted, and the boards went back on (what changed on the Evesham wasn't noted). The CMOS battery is still suspect (see 6 November) |
+| 1 | Found at POST, no error |
+| 3, 4, 8 | Reads, and disk changes from the front panel's encoder and the console: WINGSFRY.ADF, FREEDOS.IMG, DOS1440.IMG, RAND1440.IMG. The PC saw each change, so DSKCHG (pin 34) reaches it through rev C |
+| 6 | `COPY` of a small file to `A:\GAMES`: 7 sectors, clean |
+| 7 | `COPY C:\RANDOM.BIN A:\COPY.BIN`, then `FC /B`: "no differences encountered". Exactly 600 sectors (300 KB) written, no CRC errors, misplaced sectors, overruns or faults |
+| 11 | Plain `FORMAT A:` did a safe format: it read every track and wrote 101 sectors. `FORMAT A: /U` then wrote all 160 tracks: 2,914 sectors in 194 bursts (160 track writes, each once, so **every track verified first time**, and 34 for the boot sector, FATs and root directory). No bad sectors; CHKDSK clean |
+| 14 | FDDBench 0.4.1, run from C:: every scenario, and the benchmark, with 0 errors and 0 retries |
+
+At the end of the session, `s` gave:
+- **Writes:** `write_bad_crc=0`, `write_unplaced=0`, `capture_overruns=0`, `write_faults=0`; `decode_kbps` 1,628; the slowest write to the card (`finish_us_max`) 14.4 ms, for a whole track.
+- **Loader:** the slowest track read from PSRAM was 1.2 ms and the slowest encode 4.1 ms.
+- **Panel and sound:** `oled_aborts=0` over 125,000 frames, with `draw_us_max` 1.5 ms; `act_dropped=0`; 34 seeks; no bumps.
+
+The log checker counted 9,059 steps over cylinders 0–81. Seek steps came at 4.3 ms at the fastest and 6.4 ms typically.
+
+**One dropped burst** (`bursts_dropped=1`) came from the power cycling, not a write:
+- **What the log shows:** as the Evesham's 5 V rose and fell, its lines didn't all change together. For a few milliseconds, select (DRVSB), motor and WGATE were asserted while STEP, WDATA and SIDE1 weren't. The firmware only takes the host as off when *every* input is low (`fdd::hostOff`), so it saw a write starting and ran out of room for the marks of one of those short bursts.
+- **Effect:** nothing was written to any image.
+- **The same cause** produced the checker's "both drive selects were used".
+- **To fix in firmware:** ignore a write gate that arrives within a few milliseconds of a select, or while the lines are still settling after `host on`.
+
+Not yet tried: rev C on floppy power alone (USB unplugged), the soak (13), and the Amiga.
 
 ### Afterwards
 - Card into the Mac: `fsck.fat -n "/Volumes/FDDSYNTHPRO/DOS1440.IMG"` and `mdir -i "/Volumes/FDDSYNTHPRO/DOS1440.IMG" ::GAMES` should agree with what the PC did.
