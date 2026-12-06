@@ -4,7 +4,7 @@ with the head's sounds for each direction. The method and what each sound
 is: docs/recording.md, "A USB floppy drive"; how the synth plays them:
 docs/activity.md.
 
-    scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive
+    scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive --grind Recorded
     scripts/make_head_pack.py <run> --name TeacUSB --audition /tmp/teac.wav
 
 What it measures in the run, and cuts:
@@ -13,18 +13,31 @@ What it measures in the run, and cuts:
   - step_in, step_out  one step from rest, each way: the most typical of the
                        single steps at cylinders 10, 30 and 50 (70, by the
                        inner end, rings brighter than the rest of the disk).
-  - seek_in, seek_out  the head travelling: 20 whole steps from the middle of
-                       the full strokes, the most typical, looped.
+  - seek_in, seek_out  the head travelling a whole stroke: from the second
+                       step of a full stroke to its last (77 step-periods:
+                       cylinder 2 to 79 in, 77 to 0 out), the most typical
+                       of the strokes. The synth plays it from where the
+                       head is, so a seek sounds the part of the disk it
+                       crosses. Its first RING_S, where the first step's
+                       ring still sounds (the synth plays that step on its
+                       own), is replaced by the stretch after it, crossfaded.
   - stop_in, stop_out  the head stopping: from the rise of each stroke's last
                        step, as it lands and rings.
-  - step, seek         copies of step_in and seek_in, for firmware that
-                       plays one sound for both directions.
+  - step               a copy of step_in, for firmware that plays one
+                       sound for both directions.
+  - seek               20 steps from the middle of that stroke in, looped:
+                       the same for firmware without the direction sounds.
   - spinup             the motor from rest to speed (from a spin-up read).
   - spin               whole revolutions of the disk turning, looped.
   - spindown           the motor stopping by itself after the last read.
   - bump               a USB floppy never knocks the stop (its controller
                        finds track 0 by the sensor): --borrow takes another
                        pack's, at that pack's level against its own step.
+  grind                the head knocking the stop again and again: nor
+                       does a USB floppy. --grind takes another pack's, at
+                       that pack's level against its own seek (Recorded's
+                       is 13 dB over its seek, as on the drive it came
+                       from), and never louder than a step from rest.
 One gain for the whole pack, its loudest sound (a step from rest) at
 -1 dBFS, so the drive's balance holds; the borrowed bump no louder.
 
@@ -48,7 +61,9 @@ REPO = Path(__file__).resolve().parent.parent
 RATE = 22050
 PEAK = 10 ** (-1 / 20)  # the pack's loudest sample at -1 dBFS (make_recorded_pack.py)
 POOL_BYTES = 160 * 1024  # cfg::SAMPLE_POOL_MAX_BYTES
-LOOP_STEPS = 20          # steps in a seek loop
+LOOP_STEPS = 20          # steps in the shared seek loop
+TRAVEL_STEPS = 77        # step-periods in a travel sound (synth::Mixer::TRAVEL_STEPS)
+RING_S = 0.070           # a step from rest rings this long
 STEP_S = 0.070           # a step's cut, from its rise: its ring has died by then
 STOP_S = 0.070
 SPINUP_S = 0.60          # from the motor's start: at speed (the drive's read completes) by then
@@ -57,7 +72,7 @@ SPINDOWN_S = 0.80
 
 # Pack sounds the firmware knows, in its order (synth::Pack::NAMES).
 NAMES = ("spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject",
-         "step_in", "step_out", "seek_in", "seek_out", "stop_in", "stop_out")
+         "step_in", "step_out", "seek_in", "seek_out", "stop_in", "stop_out", "grind")
 
 
 # ---- The recording ------------------------------------------------------------------
@@ -179,6 +194,22 @@ def loop(x: np.ndarray, start: int, length: int, crossfade: int) -> np.ndarray:
 
 # ---- Measuring ----------------------------------------------------------------------
 
+def travel(x: np.ndarray, n_step: int) -> np.ndarray:
+    """A stroke's travel with its first whole steps covering RING_S, where the
+    first step's ring still sounds, replaced by the same number of steps
+    after them, crossfaded into the rest."""
+    y = x.astype(float).copy()
+    ring = int(np.ceil(RING_S * RATE / n_step)) * n_step
+    cf = int(0.004 * RATE)
+    y[:ring] = x[ring: 2 * ring]
+    w = np.linspace(0, 1, cf)
+    y[ring - cf: ring] = x[2 * ring - cf: 2 * ring] * (1 - w) + x[ring - cf: ring] * w
+    # The last step's thump begins just before its rise: fade it out, which
+    # also keeps the loop's wrap (a seek longer than the stroke) from clicking.
+    y[-cf:] *= w[::-1]
+    return y
+
+
 def step_period(run: Run) -> tuple[float, list[float]]:
     """Seconds a step, from the full strokes: over 78 steps, a stop found a
     few ms out is a small error (over a short seek, a revolution's thump
@@ -222,28 +253,36 @@ def cut_head(run: Run, period: float) -> tuple[dict[str, np.ndarray], dict]:
         sounds[f"step_{d}"] = fade(clips[k], 0.5, 20)
         notes[f"step_{d}"] = f"{where[k][0]} s: cylinder {where[k][1]} to {where[k][2]}, the most typical of {len(clips)}"
 
-        # The travel loop and the stop, from the full strokes.
-        loops, stops, lw, sw = [], [], [], []
+        # The travel and the stop, from the full strokes: the travel ends
+        # where the stop's cut begins.
+        travels, loops, stops, lw, sw = [], [], [], [], []
         for m in run.moves:
-            if m.steps >= 70 and m.direction == d:
+            if m.steps >= 79 and m.direction == d:
                 t = onset(run, m.t0)
                 te = last_step(run, t, m.steps, period)
+                i = rise(run, te + 0.004)
+                end = i - run.at(0.001)
+                travels.append(travel(run.x[end - TRAVEL_STEPS * n_step: end], n_step))
                 mid = run.at((t + te) / 2) - LOOP_STEPS // 2 * n_step
                 loops.append(loop(run.x, mid, LOOP_STEPS * n_step, run.at(0.004)))
-                lw.append(round(mid / RATE, 3))
-                i = rise(run, te + 0.004)
-                stops.append(run.x[i - run.at(0.001): i + run.at(STOP_S)])
+                lw.append(round((end - TRAVEL_STEPS * n_step) / RATE, 3))
+                stops.append(run.x[end: i + run.at(STOP_S)])
                 sw.append(round(i / RATE, 3))
-        if not loops:
+        if not travels:
             raise SystemExit(f"no full strokes {d} in the run")
-        k = typical(loops)
-        sounds[f"seek_{d}"] = loops[k]
-        notes[f"seek_{d}"] = f"{lw[k]} s on: {LOOP_STEPS} steps of a full stroke, its middle, looped; the most typical of {len(loops)}"
+        k = typical(travels)
+        sounds[f"seek_{d}"] = travels[k]
+        notes[f"seek_{d}"] = (f"{lw[k]} s on: a full stroke's travel, {TRAVEL_STEPS} steps from its second, "
+                              f"the first {RING_S * 1000:.0f} ms (the start's ring) replaced; "
+                              f"the most typical of {len(travels)}")
+        if d == "in":  # the shared seek: a short loop, as the older packs' (the whole strokes are too big to copy)
+            sounds["seek"] = loops[k]
+            notes["seek"] = f"{LOOP_STEPS} steps from the middle of the same stroke in, looped"
         k = typical(stops)
         sounds[f"stop_{d}"] = fade(stops[k], 0.5, 20)
         notes[f"stop_{d}"] = f"{sw[k]} s: a full stroke's last step, from its rise; the most typical of {len(stops)}"
-    sounds["step"], sounds["seek"] = sounds["step_in"], sounds["seek_in"]
-    notes["step"], notes["seek"] = "a copy of step_in", "a copy of seek_in"
+    sounds["step"] = sounds["step_in"]
+    notes["step"] = "a copy of step_in"
     return sounds, notes
 
 
@@ -334,6 +373,25 @@ def borrow_bump(sounds: dict[str, np.ndarray], pack: Path) -> str:
             f"{20 * np.log10(here):+.1f} dB here (at the peak)")
 
 
+def rms(x: np.ndarray) -> float:
+    return float(np.sqrt(np.mean(np.square(x, dtype=float))))
+
+
+def borrow_grind(sounds: dict[str, np.ndarray], pack: Path) -> str:
+    """The other pack's grind, at its loudness against that pack's seek, put
+    against this pack's travel (seek_in) the same way: but no louder, at its
+    peak, than a step from rest here."""
+    grind, seek = read_wav(pack / "grind.wav"), read_wav(pack / "seek.wav")
+    there = rms(grind) / rms(seek)
+    level = rms(sounds["seek_in"]) * there / rms(grind)
+    step = max(np.abs(sounds[k]).max() for k in ("step_in", "step_out"))
+    level = min(level, step / np.abs(grind).max())
+    sounds["grind"] = grind * level
+    here = rms(sounds["grind"]) / rms(sounds["seek_in"])
+    return (f"borrowed from {pack.name}: {20 * np.log10(there):+.1f} dB against its seek there, "
+            f"{20 * np.log10(here):+.1f} dB against seek_in here")
+
+
 def fit(sounds: dict[str, np.ndarray]) -> None:
     total = sum(len(v) for v in sounds.values()) * 2
     if total > POOL_BYTES:
@@ -344,7 +402,8 @@ def write_wav(path: Path, y: np.ndarray) -> None:
     wavfile.write(path, RATE, np.round(np.clip(y, -1, 32767 / 32768) * 32768).astype(np.int16))
 
 
-def make_pack(run_dir: Path, out: Path, borrow: Path | None) -> tuple[dict[str, np.ndarray], dict]:
+def make_pack(run_dir: Path, out: Path, borrow: Path | None,
+              grind: Path | None = None) -> tuple[dict[str, np.ndarray], dict]:
     run = load_run(run_dir)
     period, each = step_period(run)
     head, head_notes = cut_head(run, period)
@@ -355,6 +414,8 @@ def make_pack(run_dir: Path, out: Path, borrow: Path | None) -> tuple[dict[str, 
              "gain_db": round(float(20 * np.log10(gain)), 1), "cuts": head_notes | motor_notes}
     if borrow:
         notes["cuts"]["bump"] = borrow_bump(sounds, borrow)
+    if grind:
+        notes["cuts"]["grind"] = borrow_grind(sounds, grind)
     fit(sounds)
     out.mkdir(parents=True, exist_ok=True)
     for name in NAMES:
@@ -367,11 +428,11 @@ def make_pack(run_dir: Path, out: Path, borrow: Path | None) -> tuple[dict[str, 
 def audition(sounds: dict[str, np.ndarray]) -> np.ndarray:
     gap = np.zeros(int(0.4 * RATE))
     order = [("spinup", 1), ("spin", 4), ("step_in", 3), ("step_out", 3), ("seek_in", 4), ("stop_in", 1),
-             ("seek_out", 4), ("stop_out", 1), ("bump", 1), ("spindown", 1)]
+             ("seek_out", 4), ("stop_out", 1), ("bump", 1), ("grind", 3), ("spindown", 1)]
     parts = []
     for name, times in order:
         if name in sounds:
-            parts += ([sounds[name]] + ([] if name.startswith(("spin", "seek")) and name != "spindown" else [gap])) * times
+            parts += ([sounds[name]] + ([] if name.startswith(("spin", "seek", "grind")) and name != "spindown" else [gap])) * times
             parts.append(gap)
     return np.concatenate(parts)
 
@@ -381,10 +442,12 @@ def main() -> int:
     ap.add_argument("run", type=Path, help="a run folder from record_usb_floppy.py")
     ap.add_argument("--name", default="UsbFloppy", help="the pack's folder under samples/")
     ap.add_argument("--borrow", help="a pack under samples/ to take the bump from")
+    ap.add_argument("--grind", help="a pack under samples/ to take the grind from")
     ap.add_argument("--audition", type=Path, help="also write each sound in turn, to listen to")
     args = ap.parse_args()
     out = REPO / "samples" / args.name
-    sounds, notes = make_pack(args.run, out, REPO / "samples" / args.borrow if args.borrow else None)
+    sounds, notes = make_pack(args.run, out, REPO / "samples" / args.borrow if args.borrow else None,
+                              REPO / "samples" / args.grind if args.grind else None)
     for name in NAMES:
         if name in sounds:
             v = sounds[name]

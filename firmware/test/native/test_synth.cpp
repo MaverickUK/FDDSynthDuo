@@ -287,10 +287,68 @@ TEST(test_synth_pack_info) {
     CHECK_EQ(t.pack.loadedMask(), 0xBF);  // bit 6: insert, as ui::SOUND_NAMES
     CHECK_EQ(t.pack.bytes(), uint32_t(2 * (5 * 100 + 2 * 10)));
     DirectionPack d;
-    CHECK_EQ(d.pack.loadedMask(), 0x3FFF);  // all fourteen, as synth::Pack::NAMES
+    CHECK_EQ(d.pack.loadedMask(), 0x3FFF);  // all but grind, as synth::Pack::NAMES
     CHECK_STR(synth::Pack::NAMES[12], "stop_in");
     CHECK(d.pack.slot(12) == &d.pack.stop_in);
-    CHECK(d.pack.slot(14) == nullptr);
+    CHECK_STR(synth::Pack::NAMES[14], "grind");
+    CHECK(d.pack.slot(14) == &d.pack.grind);
+    CHECK(d.pack.slot(15) == nullptr);
+}
+
+// A direction's travel is a whole stroke, played from where the head is.
+TEST(test_synth_travel_starts_where_the_head_is) {
+    DirectionPack t;
+    std::vector<int16_t> stroke(2 * synth::Mixer::TRAVEL_STEPS);  // two samples a step-period
+    for (size_t i = 0; i < stroke.size(); ++i) stroke[i] = int16_t(1000 + i);
+    t.pack.seek_in = t.pack.seek_out = synth::Sample{stroke.data(), uint32_t(stroke.size())};
+    t.pack.stop_in = t.pack.stop_out = synth::Sample{};
+    auto first = [&](bool inwards, uint8_t cylinder) {
+        synth::Mixer m(t.pack);
+        int16_t out[4];
+        m.event(activity::Event{0, activity::Sound::SeekStart, inwards, cylinder, 0});
+        m.render(out, 4);
+        return int(out[0]);
+    };
+    CHECK_EQ(first(true, 2), 1000);         // from cylinder 0: the stroke's start
+    CHECK_EQ(first(true, 40), 1000 + 76);   // 38 step-periods on
+    CHECK_EQ(first(false, 77), 1000);       // out from 79: the start
+    CHECK_EQ(first(false, 40), 1000 + 74);  // 37 on
+    CHECK_EQ(first(false, 0), 1000);        // past the end: round again
+    CHECK_EQ(first(true, 81), 1000);        // (the mailbox's 82) the same
+    // The shared seek plays from its start, wherever the head is.
+    t.pack.seek_in = synth::Sample{};
+    CHECK_EQ(first(true, 40), 10);  // ToyPack's seek: a constant 10
+}
+
+// Knocks 3 ms apart (66 samples) with a grind sound: the first knock plays
+// bump, the rest one unbroken grind loop, which stops two intervals after the
+// last knock.
+TEST(test_synth_knocks_grind) {
+    ToyPack t;
+    std::vector<int16_t> grind(200);
+    for (size_t i = 0; i < grind.size(); ++i) grind[i] = int16_t(1000 + i);  // says where in the loop it is
+    t.pack.grind = synth::Sample{grind.data(), uint32_t(grind.size())};
+    synth::Mixer m(t.pack);
+    std::vector<int16_t> out(66 * 4 + 200);
+    m.event(ev(activity::Sound::Bump));
+    m.render(out.data(), 66);
+    CHECK_EQ(out[0], 100);  // the first knock: bump
+    for (int k = 1; k <= 4; ++k) {
+        m.event(ev(activity::Sound::Bump));
+        m.render(out.data() + 66 * k, k < 4 ? 66 : 200);
+    }
+    CHECK_EQ(out[66], 1000);       // the grind, the bump cut
+    CHECK_EQ(out[66 * 2], 1066);   // unbroken by the next knock
+    CHECK_EQ(out[66 * 3], 1132);
+    CHECK_EQ(out[66 * 4], 1000 + (66 * 3) % 200);
+    CHECK_EQ(out[66 * 4 + 131], 1000 + (66 * 3 + 131) % 200);  // two intervals on: still going
+    CHECK_EQ(out[66 * 4 + 132], 0);                              // then stopped
+    // A knock long after: a bump again.
+    m.render(out.data(), 400);
+    m.render(out.data(), 400);
+    m.event(ev(activity::Sound::Bump));
+    m.render(out.data(), 10);
+    CHECK_EQ(out[0], 100);
 }
 
 }  // namespace
@@ -310,4 +368,6 @@ void runSynthTests() {
     RUN(test_synth_seek_lands_with_its_stop);
     RUN(test_synth_seek_without_a_stop_rings_on);
     RUN(test_synth_pack_info);
+    RUN(test_synth_knocks_grind);
+    RUN(test_synth_travel_starts_where_the_head_is);
 }

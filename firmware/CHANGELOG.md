@@ -4,6 +4,13 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.8] - 2026-12-06
+
+### Changed
+- **A grind is a buzz, not a machine gun:** a pack can have `grind.wav`, the head held at the stop while the stepper keeps pulsing. With it, knocks within 20 ms of each other cut the first knock's bump and loop the grind until two knock-intervals after the last (`Mixer::GRIND_GAP_MS`). Before, a blind recalibrate played a bump's loudest click 300 times a second, far louder than a real grind and nothing like one. `Recorded` has one, cut from the real recalibrate in its recording; `TeacUSB` borrows it, at the same loudness against its own travel (13 dB over it, 6 dB under a step). A pack without one damps its bumps as before. The Sounds screen shows `bump+` for it.
+- **A seek travels the disk:** a direction's `seek_in`/`seek_out` is now a whole stroke of travel (77 step-periods), played from the head's cylinder (`Mixer::TRAVEL_STEPS`). A long seek used to loop the same 83 ms, 12 times a second; now it never repeats within a stroke, and a seek across the inner cylinders sounds like their travel. `TeacUSB`'s are recut from its full strokes (`scripts/make_head_pack.py`); its `seek` is still a 20-step loop, for the fallback.
+- `render_events` reads `STEP`'s, `SEEK_START`'s and `SEEK_END`'s cylinders.
+
 ## [0.25.0-dev.7] - 2026-12-06
 
 ### Fixed

@@ -21,9 +21,9 @@ def frames(name: str) -> int:
 
 
 def test_the_firmwares_format():
-    # Everything but insert and eject, which the recording doesn't have (both optional).
+    # Everything but insert and eject, which the recording doesn't have (both optional), and a grind.
     assert {p.name for p in PACK.iterdir()} == {f"{n}.wav" for n in
-                                                ("spinup", "spin", "spindown", "step", "seek", "bump")}
+                                                ("spinup", "spin", "spindown", "step", "seek", "bump", "grind")}
     for p in PACK.iterdir():
         with wave.open(str(p)) as w:
             assert (w.getnchannels(), w.getsampwidth(), w.getframerate()) == (1, 2, RATE), p.name

@@ -17,9 +17,9 @@ The drive build prints one `ACT` line per event:
 | `ACT <t> MOTOR_ON` | The motor line has been asserted for 1 ms | `spinup.wav`, then `spin.wav` looping |
 | `ACT <t> MOTOR_OFF` | The motor line has been released for 1 ms | `spindown.wav` |
 | `ACT <t> STEP IN\|OUT <cyl>` | One step, on its own (or a seek's first) | `step_in.wav` or `step_out.wav` (else `step.wav`): the head starting from rest |
-| `ACT <t> SEEK_START IN\|OUT <cyl>` | A second step close behind the first: a seek begins | `seek_in.wav` or `seek_out.wav` (else `seek.wav`) looping: the head travelling |
+| `ACT <t> SEEK_START IN\|OUT <cyl>` | A second step close behind the first: a seek begins | `seek_in.wav` or `seek_out.wav`, a whole stroke of travel played from where the head is (else `seek.wav` looping): the head travelling |
 | `ACT <t> SEEK_END <cyl> <steps>` | No step for three of the seek's step periods (6-20 ms): the seek is over | `stop_in.wav` or `stop_out.wav`, the head landing, as the loop stops (without them, the loop rings on one `step.wav` longer) |
-| `ACT <t> BUMP OUTER\|INNER` | A step out at cylinder 0, or in at the last cylinder: the head knocks the stop and stays put | `bump.wav`, cutting the last bump short if it's still ringing: a run of them is the recalibrate "grind", a buzz of knocks at one knock's level |
+| `ACT <t> BUMP OUTER\|INNER` | A step out at cylinder 0, or in at the last cylinder: the head knocks the stop and stays put | `bump.wav`, cutting the last bump short if it's still ringing. Knocks within 20 ms of each other are the recalibrate "grind": with `grind.wav`, that loops instead |
 | `ACT <t> INSERT` / `EJECT` | A disk goes in or out (console `d` now; a button later) | `insert.wav`, `eject.wav` |
 
 The motor waits 1 ms (`DriveObserver::MOTOR_HOLD_US`) before it's heard either way: the Feather host pulses the motor line for up to 34 µs at the start of every command, as it sets its pins up, and a real motor doesn't notice that. 1 ms is nothing beside a spin-up.
@@ -74,20 +74,23 @@ samples/<pack>/
 ├── eject.wav      optional
 ├── step_in.wav    optional, the head's sounds for each direction (in: towards
 ├── step_out.wav     the higher cylinders): a step from rest,
-├── seek_in.wav      the travel (looped from a seek's second step),
+├── seek_in.wav      a whole stroke of travel (from a seek's second step),
 ├── seek_out.wav
 ├── stop_in.wav      and the landing at a seek's end
-└── stop_out.wav
+├── stop_out.wav
+└── grind.wav      optional: the head held at the stop, knocking (looped)
 ```
 
 How the synth plays the head's sounds (`synth::Mixer`, and `host/fddproto/player.py`, its spec):
 - **`STEP`** plays `step_in` or `step_out` by the step's direction; a pack without one plays `step`. A seek's first step is a `STEP`, so this is also the start of every seek.
-- **`SEEK_START`** loops `seek_in` or `seek_out` (else `seek`) from the second step.
+- **`SEEK_START`** plays `seek_in` or `seek_out` from the second step. Each is a whole stroke of travel, 77 step-periods: in, from the second step (cylinder 2) to cylinder 79; out, from 77 to 0. The synth starts it where the head is (`SEEK_START`'s cylinder: in, `length * (cyl - 2) / 77`; out, `length * (77 - cyl) / 77`, clamped to the stroke), so a seek across the inner cylinders sounds the inner cylinders' travel, and a long seek never hears the same short loop over and over. A seek longer than the stroke goes round again from its start. It plays at the recorded drive's step rate, whatever the host's. `seek` (the shared one) loops from its start, as before.
 - **`SEEK_END`**, with `stop_in` or `stop_out` for the seek's direction, stops the loop at once and plays the stop: the head landing. Without a stop, the loop runs on for one step's length, the last click's tail, as before these sounds existed.
 
-A **`BUMP`** cuts the last bump short if it's still playing, as a knock damps the ring of the one before. A grind is knocks 3 ms apart and a bump about 100 ms long: stacked, 30 of them summed to full scale and clipped, far louder than anything else (0.25.0-dev.7).
+A **`BUMP`** cuts the last bump short if it's still playing, as a knock damps the ring of the one before. A grind is knocks 3 ms apart and a bump about 100 ms long: stacked, 30 of them summed to full scale and clipped, far louder than anything else (0.25.0-dev.7). Cut short, they were still a bump's loudest click 300 times a second: nothing a drive sounds like.
 
-Every direction sound is optional, alone or in any mix, so older packs play as they always did. The Sounds screen shows a `+` after `step` and `seek` when the pack has both directions of each. A pack that has them should still have `step.wav` and `seek.wav` (copies of the `_in` ones will do): the firmware needs them to load the pack, and firmware before 0.25.0-dev.5 plays only those.
+So a pack can have **`grind`**: the head held at the stop while the stepper keeps pulsing. A real one (`media/FDDSynth_ExampleBehaviours.m4a`, 4.8-5.4 s) is a steady buzz about 12 dB over a seek and 5 dB under a knock, its pulses about 2 ms apart, not a run of separate knocks. With `grind`, a bump within 20 ms of the last (`Mixer::GRIND_GAP_MS`) cuts the bump that started it and loops `grind` from its start; each further knock keeps it going, and it stops two knock-intervals (each at least 1 ms) after the last. The first knock of a run is a bump, as it is on a drive. A pack without `grind` damps its bumps as above.
+
+Every direction sound is optional, alone or in any mix, so older packs play as they always did. The Sounds screen shows a `+` after `step` and `seek` when the pack has both directions of each, and after `bump` when it has `grind`. A pack that has them should still have `step.wav` and `seek.wav` (copies of the `_in` ones will do): the firmware needs them to load the pack, and firmware before 0.25.0-dev.5 plays only those.
 
 Until a real drive is recorded, `firmware/samples/Placeholder/` holds a synthesised stand-in pack (mono, 16-bit, 22.05 kHz), made by `firmware/scripts/make_placeholder_samples.py`. It's a rough model of each mechanism, not a recording:
 - `spin` is a motor hum with a once-per-revolution flutter;
@@ -102,11 +105,12 @@ Until a real drive is recorded, `firmware/samples/Placeholder/` holds a synthesi
 - `spin` is four revolutions of the idle disk (a soft thump every 199.8 ms), joined end to start;
 - `step` is the most typical of a slow 79-step sweep across the disk;
 - `seek` loops 20 steps 10 ms apart;
-- `bump` is the loudest click in the recording, a step against the end stop.
+- `bump` is the loudest click in the recording, a step against the end stop;
+- `grind` is 200 ms of the recalibrate's buzz (from 4.90 s), looped, at the pack's gain.
 
 The recording has no insert or eject, so the pack has neither. It keeps the drive's own balance, with one gain for the whole pack: loud clicks over a quiet motor. `--audition out.wav` writes each sound in turn to listen to.
 
-`firmware/samples/TeacUSB/` is cut from a TEAC FD-05PUB USB floppy (a slim drive, not the internal 3.5-inch drive the other recorded packs come from), by `firmware/scripts/make_head_pack.py` from a `scripts/record_usb_floppy.py` session ([recording.md](recording.md#a-usb-floppy-drive)). It's the first pack with the head's sounds for each direction. Its `pack_notes.json` gives the measurements and where each cut comes from; its bump is RealDrive's, since a USB floppy never knocks its stop.
+`firmware/samples/TeacUSB/` is cut from a TEAC FD-05PUB USB floppy (a slim drive, not the internal 3.5-inch drive the other recorded packs come from), by `firmware/scripts/make_head_pack.py` from a `scripts/record_usb_floppy.py` session ([recording.md](recording.md#a-usb-floppy-drive)). It's the first pack with the head's sounds for each direction. Its `pack_notes.json` gives the measurements and where each cut comes from; its bump is RealDrive's and its grind Recorded's, since a USB floppy never knocks its stop.
 
 Put any number of packs on the card, one folder each under `/samples`. On the panel's Sounds screen, press the encoder for the list: turn to one and press to load it (console `k` loads the next). It loads once the drive is idle, and the drive remembers it across power-off (`/FDDSYNTH.CFG`). The first time, it plays the first folder in name order.
 

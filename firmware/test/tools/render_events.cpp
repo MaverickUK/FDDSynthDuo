@@ -61,6 +61,8 @@ static bool parseEvent(const char* line, int64_t& t, activity::Event& e) {
         if (std::strcmp(sound, n.name) == 0) {
             t = us;
             e = activity::Event{uint32_t(us), n.s, std::strcmp(a, "IN") == 0 || std::strcmp(a, "INNER") == 0, 0, 0};
+            if (n.s == Sound::Step || n.s == Sound::SeekStart) e.cylinder = uint8_t(std::atoi(b));
+            if (n.s == Sound::SeekEnd) e.cylinder = uint8_t(std::atoi(a));
             return true;
         }
     }

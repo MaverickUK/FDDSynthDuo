@@ -12,11 +12,19 @@ The rules are the ones the synth's firmware will follow (docs/activity.md):
   MOTOR_ON    spinup.wav, then spin.wav looping until MOTOR_OFF
   MOTOR_OFF   the spin loop stops; spindown.wav
   STEP        step_in.wav or step_out.wav by the step's direction (else step.wav)
-  SEEK_START  seek_in.wav or seek_out.wav looping (else seek.wav), until SEEK_END
+  SEEK_START  seek_in.wav or seek_out.wav looping (else seek.wav), until SEEK_END.
+              A direction's own is a whole stroke of travel (TRAVEL_STEPS
+              step-periods), played from the head's place along it: in, from
+              len * (cylinder - 2) // TRAVEL_STEPS; out, len * (77 - cylinder)
+              // TRAVEL_STEPS (clamped to the stroke). seek.wav from its start
   SEEK_END    (at the seek's last step) with stop_in.wav or stop_out.wav, the
               seek's direction: the loop stops and the stop plays. Without:
               the loop runs one step-sample longer, the last click's tail
-  BUMP        bump.wav, cutting the last bump.wav short if it's still playing
+  BUMP        bump.wav, cutting the last bump.wav short if it's still playing.
+              With grind.wav, a bump within GRIND_GAP_MS of the last is a
+              grind: the last bump is cut, grind.wav loops from its start,
+              and stops two knock-intervals (each at least 1 ms) after the
+              last knock
   INSERT      insert.wav;  EJECT  eject.wav
 
 The mix is the plain sum of everything playing, saturated to 16 bits, in
@@ -40,7 +48,9 @@ LEAD_IN_S = 0.2   # silence before the first event
 TAIL_S = 0.5      # after the last
 # synth::Pack::NAMES: the first six are required, the rest optional.
 NAMES = ("spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject",
-         "step_in", "step_out", "seek_in", "seek_out", "stop_in", "stop_out")
+         "step_in", "step_out", "seek_in", "seek_out", "stop_in", "stop_out", "grind")
+GRIND_GAP_MS = 20  # synth::Mixer::GRIND_GAP_MS
+TRAVEL_STEPS = 77  # synth::Mixer::TRAVEL_STEPS
 
 
 @dataclass
@@ -102,12 +112,22 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
         for i in range(max(0, start), min(start + len(s), stop, len(out))):
             out[i] += s[i - start]
 
-    def loop(name: str, start: int, stop: int):
+    def loop(name: str, start: int, stop: int, offset: int = 0):
         s = pack.sounds[name]
         for i in range(max(0, start), min(stop, len(out))):
-            out[i] += s[(i - start) % len(s)]
+            out[i] += s[(i - start + offset) % len(s)]
+
+    def travel(inwards: bool, cylinder: int) -> tuple[str, int]:
+        """The seek's sound, and where in it the seek starts."""
+        name = pack.own("seek", inwards, "seek")
+        if name == "seek":
+            return name, 0
+        k = cylinder - 2 if inwards else TRAVEL_STEPS - cylinder
+        k = min(max(k, 0), TRAVEL_STEPS)
+        return name, len(pack.sounds[name]) * k // TRAVEL_STEPS
 
     motor_on = seek_on = bump_at = None
+    knock = grind_on = grind_stop = None  # the last knock; the grind loop's start and stop
     seek_in = False  # the running seek's direction
     for e in events:
         n = at(e.t_us)
@@ -123,26 +143,41 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
             place(pack.own("step", inwards, "step"), n)
         elif e.sound == "SEEK_START" and seek_on is None:
             seek_on, seek_in = n, inwards
+            seek_name, seek_from = travel(inwards, int(e.args[1]))
         elif e.sound == "SEEK_END" and seek_on is not None:
             stop = pack.own("stop", seek_in, None)
             if stop:  # the head lands: the travel stops, the landing plays
-                loop(pack.own("seek", seek_in, "seek"), seek_on, n)
+                loop(seek_name, seek_on, n, seek_from)
                 place(stop, n)
             else:  # until the last step's click dies away
-                loop(pack.own("seek", seek_in, "seek"), seek_on, n + len(pack.sounds[pack.own("step", seek_in, "step")]))
+                loop(seek_name, seek_on, n + len(pack.sounds[pack.own("step", seek_in, "step")]), seek_from)
             seek_on = None
         elif e.sound == "BUMP":
             if bump_at is not None:  # the last knock, damped by this one
                 place_part("bump", bump_at, n)
-            bump_at = n
+                bump_at = None
+            close = knock is not None and (n - knock) * 1000 <= GRIND_GAP_MS * rate
+            since, knock = (n - knock if knock is not None else 0), n
+            if close and pack.sounds.get("grind"):
+                stop = n + 2 * max(since, rate // 1000)
+                if grind_on is not None and grind_stop > n:
+                    grind_stop = stop
+                else:
+                    if grind_on is not None:
+                        loop("grind", grind_on, grind_stop)
+                    grind_on, grind_stop = n, stop
+            else:
+                bump_at = n
         elif e.sound in ("INSERT", "EJECT"):
             place(e.sound.lower(), n)
     if bump_at is not None:
         place("bump", bump_at)
+    if grind_on is not None:
+        loop("grind", grind_on, grind_stop)
     if motor_on is not None:  # still spinning at the end of the trace
         loop("spin", motor_on, len(out))
     if seek_on is not None:
-        loop(pack.own("seek", seek_in, "seek"), seek_on, len(out))
+        loop(seek_name, seek_on, len(out), seek_from)
 
     return [32767 if v > 32767 else -32768 if v < -32768 else v for v in out]
 

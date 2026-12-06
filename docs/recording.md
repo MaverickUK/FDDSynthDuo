@@ -118,7 +118,7 @@ Moves are a second apart, so each one's ringing has died before the next. Everyt
 ### Cutting the pack
 
 ```
-scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive --audition /tmp/teac.wav
+scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive --grind Recorded --audition /tmp/teac.wav
 ```
 
 What it does, all at 22.05 kHz after a 40 Hz high-pass (the room's rumble):
@@ -126,13 +126,14 @@ What it does, all at 22.05 kHz after a 40 Hz high-pass (the room's rumble):
 - **Measures the step period from the full strokes.** A step from rest is a 100-150 Hz thump that rings for 20-25 ms; the travel between is 25 dB quieter. In the 60-400 Hz band's 5 ms envelope, a stroke is two thumps: its first step and its last. The period is the time between them over 78 steps (the TEAC: 4.15 ms, every stroke within 0.03 ms). Shorter seeks aren't used: there a revolution's thump is easily taken for the stop.
 - **Cuts each sound as the most typical of its takes**, the one closest to their median:
   - `step_in`, `step_out`: 70 ms from a single step's rise, at cylinders 10-50 (70 rings brighter, by the inner end);
-  - `seek_in`, `seek_out`: 20 whole steps from the middle of a full stroke, looped with a 4 ms crossfade;
+  - `seek_in`, `seek_out`: a full stroke's whole travel, 77 step-periods from its second step to where its last step's stop is cut (the travel ends where the stop begins). The first 70 ms, where the first step's ring still sounds, is replaced by the same number of steps after it, with a 4 ms crossfade (the synth plays that step on its own), and the last 4 ms fade out (the last step's thump begins just before its rise). The synth plays it from the head's cylinder ([activity.md](activity.md#a-sample-pack)). A 20-step loop from the middle repeats 12 times a second, which is what a long seek sounded like before 0.25.0-dev.8;
   - `stop_in`, `stop_out`: 70 ms from the rise of a full stroke's last step;
-  - `step`, `seek`: copies of `step_in` and `seek_in`, for firmware that plays one sound both ways;
+  - `step`: a copy of `step_in`, for firmware that plays one sound both ways;
+  - `seek`: 20 whole steps from the middle of the same stroke in, looped with a 4 ms crossfade, for the same (a copy of the whole stroke wouldn't fit in the sample pool);
   - `spinup`: 0.6 s from the motor's start (the drive's read completes at speed);
   - `spin`: 3 revolutions, measured by the envelope's repeat (the TEAC: 199.95 ms, 300 RPM), from where the disk turns with no head moves, looped;
   - `spindown`: 0.8 s from just before the motor's level drops by 8 dB, where the drive stops it by itself.
-- **No bump of its own:** a USB floppy finds track 0 by its sensor and never knocks the stop. `--borrow` takes another pack's, at that pack's level against its own step.
+- **No bump or grind of its own:** a USB floppy finds track 0 by its sensor and never knocks the stop. `--borrow` takes another pack's bump, at that pack's level against its own step. `--grind` takes another pack's grind (Recorded's, cut from a real recalibrate), at its loudness against that pack's seek, put against this pack's `seek_in`: Recorded's is 13 dB over its seek (in RMS), as on the drive it came from. It is never louder, at its peak, than a step from rest here: TeacUSB's lands at -7 dBFS, 6 dB under a step.
 - **One gain for the whole pack,** its loudest sound (a step from rest) at -1 dBFS, so the drive's own balance holds: the TEAC's motor is quiet, about 25 dB under its steps. The older packs put a step 6 dB lower, to leave room for a louder bump; at that level TeacUSB's motor was 6 dB under RealDrive's and the pack sounded quiet beside it. The borrowed bump is scaled down to the peak, never clipped.
 
 It writes `firmware/samples/<name>/` and `pack_notes.json` beside the WAVs (the step period and its spread, the revolution, the gain, and where each cut came from), and prints the same. `firmware/host/tests/test_head_pack.py` runs it on a simulated session.

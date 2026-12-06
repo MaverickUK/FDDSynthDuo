@@ -62,6 +62,7 @@ struct Status {
 constexpr const char* SOUND_NAMES[8] = {"spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject"};
 constexpr uint16_t STEP_DIRECTIONS = 0x0300;  // step_in and step_out
 constexpr uint16_t SEEK_DIRECTIONS = 0x0C00;  // seek_in and seek_out
+constexpr uint16_t BUMP_GRIND = 0x4000;       // grind: the bump's run of knocks
 
 // The head's cylinder over the last few seconds, for the head trace screen:
 // one sample per column, newest on the right.

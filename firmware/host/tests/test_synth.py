@@ -90,13 +90,34 @@ def test_random_sessions(pack):
                 lines.append(f"ACT {t} {'MOTOR_OFF' if motor else 'MOTOR_ON'}")
                 motor = not motor
             elif choice < 0.35 and not seeking:
-                lines.append(f"ACT {t} SEEK_START {rng.choice(('IN', 'OUT'))} 5")
+                lines.append(f"ACT {t} SEEK_START {rng.choice(('IN', 'OUT'))} {rng.randrange(84)}")
                 seeking = True
             elif choice < 0.55 and seeking:
                 lines.append(f"ACT {t} SEEK_END 40 20")
                 seeking = False
             elif choice < 0.9:
                 lines.append(f"ACT {t} STEP {rng.choice(('IN', 'OUT'))} 7")
-            else:
+            elif choice < 0.95:
                 lines.append(f"ACT {t} BUMP OUTER")
+            else:  # a grind: knocks a step period apart
+                for _ in range(rng.randrange(2, 40)):
+                    t += rng.choice((3000, 4150, 6000))
+                    lines.append(f"ACT {t} BUMP OUTER")
         compare(lines, pack)
+
+
+def test_a_grind_and_seeks_across_the_disk(pack):
+    # A blind recalibrate's knocks, a pause, more; seeks from all over the disk.
+    lines = ["ACT 0 MOTOR_ON"]
+    t = 500000
+    for run in (50, 1, 3, 20):
+        for _ in range(run):
+            t += 3000
+            lines.append(f"ACT {t} BUMP OUTER")
+        t += 25000
+    for cyl in (2, 20, 40, 60, 79, 81):
+        t += 300000
+        lines += [f"ACT {t} SEEK_START IN {cyl}", f"ACT {t + 60000} SEEK_END {min(cyl + 20, 79)} 22",
+                  f"ACT {t + 150000} SEEK_START OUT {79 - cyl}", f"ACT {t + 250000} SEEK_END 0 30"]
+    lines.append(f"ACT {t + 900000} MOTOR_OFF")
+    compare(lines, pack)

@@ -20,6 +20,10 @@ click onsets and their spacing, and the spectra):
                          knocks of the recalibrate at 4.8-5.5 s (a seek about
                          12 dB louder than the others): a step against the
                          end stop.
+  grind     4.90 s on    that recalibrate: the head held at the stop while
+                         the stepper keeps pulsing (about every 2 ms), a
+                         steady buzz 12 dB over a seek, 200 ms looped. It
+                         takes the pack's gain, capped at the peak.
 
 The pack gets one gain, putting a step 6 dB under full scale, so the sounds
 keep the drive's own balance (the clicks loud over a quiet motor); the bump
@@ -135,6 +139,7 @@ def make_sounds(rec: Recording) -> dict[str, list[float]]:
         "step": fade(rec.cut(step_at - 0.003, step_at + 0.080), fade_in=0.002, fade_out=0.025),
         "seek": rec.loop(seek_at - 0.002, int(round(20 * SEEK_STEP_S * RATE)), int(0.003 * RATE)),
         "bump": fade(rec.cut(bump_at - 0.003, bump_at + 0.100), fade_in=0.002, fade_out=0.03),
+        "grind": rec.loop(4.90, int(round(0.2 * RATE)), int(0.01 * RATE)),
     }
     # One gain for all but the bump, putting a step 6 dB under the bump's
     # peak (and nothing else over it), so the drive's balance holds. The bump
@@ -142,8 +147,9 @@ def make_sounds(rec: Recording) -> dict[str, list[float]]:
     # and one gain for everything (as before 0.23.0) left the pack about
     # 15 dB quieter than the placeholder one.
     peak = {name: max(abs(v) for v in s) for name, s in sounds.items()}
-    gain = min(PEAK / 2 / peak["step"], PEAK / max(p for name, p in peak.items() if name != "bump"))
+    gain = min(PEAK / 2 / peak["step"], PEAK / max(p for name, p in peak.items() if name not in ("bump", "grind")))
     gains = {name: PEAK / peak["bump"] if name == "bump" else gain for name in sounds}
+    gains["grind"] = min(gain, PEAK / peak["grind"])
     return {name: [v * gains[name] for v in s] for name, s in sounds.items()}
 
 
@@ -173,7 +179,7 @@ def audition(sounds: dict[str, list[float]]) -> list[float]:
     gap = [0.0] * int(0.6 * RATE)
     out: list[float] = []
     for name, times in (("spinup", 1), ("spin", 4), ("step", 1), ("step", 1), ("step", 1), ("seek", 5),
-                        ("bump", 1), ("spindown", 1)):
+                        ("bump", 1), ("grind", 3), ("spindown", 1)):
         out += sounds[name] * times + gap
     return out
 

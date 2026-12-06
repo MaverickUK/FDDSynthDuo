@@ -100,7 +100,7 @@ def run(tmp_path_factory):
 @pytest.fixture(scope="module")
 def made(run, tmp_path_factory):
     out = tmp_path_factory.mktemp("pack")
-    sounds, notes = cutter.make_pack(run, out, REPO / "samples" / "Placeholder")
+    sounds, notes = cutter.make_pack(run, out, REPO / "samples" / "Placeholder", REPO / "samples" / "Recorded")
     return out, sounds, notes
 
 
@@ -125,7 +125,9 @@ def test_every_sound(made):
             continue
         assert (out / f"{name}.wav").exists(), name
         assert len(sounds[name]) > 0
-    assert json.loads((out / "pack_notes.json").read_text())["cuts"]["bump"].startswith("borrowed from Placeholder")
+    cuts = json.loads((out / "pack_notes.json").read_text())["cuts"]
+    assert cuts["bump"].startswith("borrowed from Placeholder")
+    assert cuts["grind"].startswith("borrowed from Recorded")
 
 
 def test_balance_and_pool(made):
@@ -137,13 +139,16 @@ def test_balance_and_pool(made):
     assert np.sum(np.abs(sounds["bump"]) >= cutter.PEAK - 1e-6) < 3
     # The travel is quieter than a step from rest; the stop sounds.
     assert peak["seek_in"] < steps / 2 and peak["stop_in"] > peak["seek_in"]
+    # The grind sits over the travel, as it does over a seek in Recorded, but under a step.
+    assert peak["seek_in"] < peak["grind"] <= steps * 1.0001
     assert sum(len(v) for v in sounds.values()) * 2 <= cutter.POOL_BYTES
 
 
 def test_loops_are_whole(made):
     _, sounds, _ = made
     n_step = int(round(STEP_S * cutter.RATE))
-    assert len(sounds["seek_in"]) == cutter.LOOP_STEPS * n_step
+    assert len(sounds["seek_in"]) == cutter.TRAVEL_STEPS * n_step  # a whole stroke, played from the head's place
+    assert len(sounds["seek"]) == cutter.LOOP_STEPS * n_step
     assert len(sounds["spin"]) == pytest.approx(cutter.SPIN_REVS * REV_S * cutter.RATE, rel=0.02)
 
 

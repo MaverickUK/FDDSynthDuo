@@ -270,6 +270,13 @@ TEST(test_screen_sounds_marks_directions) {
     CHECK_EQ(lit(plain, step_x, step_y), 0);
     CHECK(lit(marked, step_x, step_y) > 0);
     CHECK_EQ(lit(marked, seek_x, seek_y), 0);
+    // A grind: a + after bump (right column, row 2).
+    int bump_x = 66 + 10 + Canvas::textWidth("bump"), bump_y = 13 + 10;
+    CHECK_EQ(lit(marked, bump_x, bump_y), 0);
+    Canvas grind;
+    k.s.sounds_loaded = 0x3F | ui::BUMP_GRIND;
+    screens::sounds(grind, k.s);
+    CHECK(lit(grind, bump_x, bump_y) > 0);
 }
 
 TEST(test_screen_stats) {
