@@ -25,8 +25,8 @@ What it measures in the run, and cuts:
   - bump               a USB floppy never knocks the stop (its controller
                        finds track 0 by the sensor): --borrow takes another
                        pack's, at that pack's level against its own step.
-One gain for the whole pack (make_drive_pack.py's rule: a step 6 dB under
-full scale, nothing but the bump over it), so the drive's balance holds.
+One gain for the whole pack, its loudest sound (a step from rest) at
+-1 dBFS, so the drive's balance holds; the borrowed bump no louder.
 
 It writes samples/<name>/ (mono, 16-bit, 22.05 kHz, within the sample pool)
 and pack_notes.json beside the WAVs: the measurements and where each cut
@@ -311,22 +311,27 @@ def read_wav(path: Path) -> np.ndarray:
 
 
 def balance(sounds: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], float]:
-    """One gain: a step 6 dB under the peak and nothing over it (the bump
-    comes in at its own level, after)."""
+    """One gain, the loudest sound at the peak: a step from rest, on a
+    drive whose travel and motor are as quiet as a USB floppy's. (The older
+    packs put a step 6 dB under, leaving room for a louder bump and for
+    bumps piling up; the mixer no longer piles them, and at -7 dBFS this
+    pack's motor was 6 dB under theirs.) The bump comes in after."""
     peak = {k: np.abs(v).max() for k, v in sounds.items()}
-    steps = max(peak[k] for k in ("step_in", "step_out"))
-    gain = min(PEAK / 2 / steps, PEAK / max(peak.values()))
+    gain = PEAK / max(peak.values())
     return {k: v * gain for k, v in sounds.items()}, gain
 
 
 def borrow_bump(sounds: dict[str, np.ndarray], pack: Path) -> str:
     """The other pack's bump, at its level against that pack's step, put
-    against this pack's step the same way."""
+    against this pack's step the same way: but never over the peak (scaled
+    down to it, not clipped)."""
     bump, step = read_wav(pack / "bump.wav"), read_wav(pack / "step.wav")
     ours = max(np.abs(sounds[k]).max() for k in ("step_in", "step_out"))
-    g = ours / np.abs(step).max()
-    sounds["bump"] = np.clip(bump * g, -PEAK, PEAK)
-    return f"borrowed from {pack.name}, {20 * np.log10(np.abs(bump).max() / np.abs(step).max()):+.1f} dB against a step as there"
+    there = np.abs(bump).max() / np.abs(step).max()
+    sounds["bump"] = bump * min(ours * there, PEAK) / np.abs(bump).max()
+    here = np.abs(sounds["bump"]).max() / ours
+    return (f"borrowed from {pack.name}: {20 * np.log10(there):+.1f} dB against a step there, "
+            f"{20 * np.log10(here):+.1f} dB here (at the peak)")
 
 
 def fit(sounds: dict[str, np.ndarray]) -> None:

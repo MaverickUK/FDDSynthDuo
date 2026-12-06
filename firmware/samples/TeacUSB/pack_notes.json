@@ -5,7 +5,7 @@
   4.15,
   4.18
  ],
- "gain_db": 6.3,
+ "gain_db": 12.4,
  "cuts": {
   "step_in": "77.438 s: cylinder 50 to 51, the most typical of 9",
   "seek_in": "155.8 s on: 20 steps of a full stroke, its middle, looped; the most typical of 5",
@@ -19,6 +19,6 @@
   "spin": "17.185 s on: 3 revolutions of 199.9 ms, looped; the most typical of 3",
   "spindown": "19.801 s: the motor stopping by itself, 0.8 s; the most typical of 3",
   "revolution_ms": 199.95,
-  "bump": "borrowed from RealDrive, +6.0 dB against a step as there"
+  "bump": "borrowed from RealDrive: +6.0 dB against a step there, +0.0 dB here (at the peak)"
  }
 }

@@ -4,6 +4,14 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.7] - 2026-12-06
+
+### Fixed
+- **A grind no longer roars:** a bump now cuts the last one short if it's still ringing. A blind recalibrate knocks the stop every 3 ms with a 100 ms bump, and stacked, 30 of them summed past full scale and clipped: on the Duo, with TeacUSB, a horrible noise far louder than anything else. Now it's a buzz of knocks at about one knock's level. The player does the same.
+
+### Changed
+- **TeacUSB is 6 dB louder:** `make_head_pack.py` puts the pack's loudest sound (a step from rest) at -1 dBFS, not 6 dB under, so its motor is now as loud as RealDrive's; it sounded quiet beside it. Its borrowed bump is scaled to the peak rather than clipped.
+
 ## [0.25.0-dev.6] - 2026-12-06
 
 ### Added

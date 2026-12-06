@@ -11,7 +11,9 @@
 //   SEEK_END    with stop_in or stop_out (the seek's direction): the loop
 //               stops and the stop plays, the head landing. Without: the
 //               loop stops one step-sample later (the last click's tail)
-//   BUMP        bump plays once;  INSERT, EJECT  insert, eject play once
+//   BUMP        bump plays once, cutting the last bump short if it's still
+//               playing (a grind is a buzz of knocks, not a pile of them)
+//   INSERT, EJECT  insert, eject play once
 // The direction sounds are optional: a pack without them plays as before.
 // Loops play from their own start, so each begins at its first sample. The
 // mix is the plain sum of everything playing, saturated to 16 bits. The
@@ -124,7 +126,7 @@ private:
         bool inwards = false;            // a seek's direction, for its stop
     };
 
-    void play(const Sample& s);
+    OneShot* play(const Sample& s);  // the voice it took, or nullptr
 
     const Pack& pack_;
     uint32_t pos_ = 0;
@@ -133,6 +135,8 @@ private:
     bool motor_ = false;
     Loop seeks_[SEEK_LOOPS];
     int seeking_ = -1;  // the seek loop a SEEK_END will stop
+    OneShot* last_bump_ = nullptr;  // the last bump's voice (if it's still that bump)
+    uint32_t last_bump_start_ = 0;
     uint32_t stolen_ = 0;
     uint32_t gain_ = UNITY, target_gain_ = UNITY;
 };

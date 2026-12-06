@@ -2,8 +2,8 @@
 
 namespace synth {
 
-void Mixer::play(const Sample& s) {
-    if (!s.length) return;
+Mixer::OneShot* Mixer::play(const Sample& s) {
+    if (!s.length) return nullptr;
     OneShot* slot = nullptr;
     for (OneShot& o : shots_)
         if (!o.sample) {
@@ -18,6 +18,7 @@ void Mixer::play(const Sample& s) {
         ++stolen_;
     }
     *slot = OneShot{&s, pos_};
+    return slot;
 }
 
 void Mixer::event(const activity::Event& e) {
@@ -64,7 +65,13 @@ void Mixer::event(const activity::Event& e) {
             return;
         }
         case Sound::Bump:
-            play(pack_.bump);
+            // A knock damps the one before: the last bump, if it's still
+            // ringing, stops here. Stacked, a grind's knocks (3 ms apart, each
+            // 100 ms long) summed to a roar at full scale.
+            if (last_bump_ && last_bump_->sample == &pack_.bump && last_bump_->start == last_bump_start_)
+                last_bump_->sample = nullptr;
+            last_bump_ = play(pack_.bump);
+            last_bump_start_ = pos_;
             return;
         case Sound::Insert:
             play(pack_.insert);
@@ -86,6 +93,7 @@ static void addLoop(int32_t* mix, size_t n, uint32_t from, uint32_t start, uint3
 
 void Mixer::reset() {
     for (OneShot& o : shots_) o = OneShot{};
+    last_bump_ = nullptr;
     for (Loop& l : seeks_) l = Loop{};
     seeking_ = -1;
     spin_ = motor_ ? Loop{true, pos_, UINT32_MAX} : Loop{};

@@ -89,7 +89,7 @@ TEST(test_synth_steals_the_oldest_voice) {
     synth::Mixer m(t.pack);
     std::vector<int16_t> out(1);
     for (int i = 0; i < 40; ++i) {
-        m.event(ev(activity::Sound::Bump));
+        m.event(ev(activity::Sound::Step));  // steps stack (bumps damp each other)
         m.render(out.data(), 1);
     }
     CHECK_EQ(m.voicesStolen(), 8u);
@@ -107,6 +107,30 @@ TEST(test_synth_saturates) {
     std::vector<int16_t> out(10);
     m.render(out.data(), out.size());
     CHECK_EQ(out[0], 32767);
+}
+
+TEST(test_synth_a_bump_damps_the_last) {
+    // Bumps 10 samples apart, each 100 long: one rings at a time, never a pile.
+    ToyPack t;
+    synth::Mixer m(t.pack);
+    std::vector<int16_t> out(10);
+    for (int i = 0; i < 5; ++i) {
+        m.event(ev(activity::Sound::Bump));
+        m.render(out.data(), out.size());
+        CHECK_EQ(out[0], 100);
+        CHECK_EQ(out[9], 100);
+    }
+    CHECK_EQ(m.voicesStolen(), 0u);
+    // The last rings out whole: 100 samples from its start.
+    std::vector<int16_t> tail(100);
+    m.render(tail.data(), tail.size());
+    CHECK_EQ(tail[89], 100);
+    CHECK_EQ(tail[90], 0);
+    // A step doesn't damp a bump, nor a bump a step.
+    m.event(ev(activity::Sound::Step));
+    m.event(ev(activity::Sound::Bump));
+    m.render(out.data(), 1);
+    CHECK_EQ(out[0], 200);
 }
 
 TEST(test_synth_pack_complete) {
@@ -277,6 +301,7 @@ void runSynthTests() {
     RUN(test_synth_one_shot_and_loop);
     RUN(test_synth_steals_the_oldest_voice);
     RUN(test_synth_saturates);
+    RUN(test_synth_a_bump_damps_the_last);
     RUN(test_synth_pack_complete);
     RUN(test_synth_reset_for_a_new_pack);
     RUN(test_synth_volume_unity_is_the_mix);

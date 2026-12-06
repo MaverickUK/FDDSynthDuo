@@ -16,7 +16,7 @@ The rules are the ones the synth's firmware will follow (docs/activity.md):
   SEEK_END    (at the seek's last step) with stop_in.wav or stop_out.wav, the
               seek's direction: the loop stops and the stop plays. Without:
               the loop runs one step-sample longer, the last click's tail
-  BUMP        bump.wav
+  BUMP        bump.wav, cutting the last bump.wav short if it's still playing
   INSERT      insert.wav;  EJECT  eject.wav
 
 The mix is the plain sum of everything playing, saturated to 16 bits, in
@@ -95,12 +95,19 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
                 break
             out[i] += v
 
+    def place_part(name: str, start: int, stop: int):
+        s = pack.sounds.get(name)
+        if not s:
+            return
+        for i in range(max(0, start), min(start + len(s), stop, len(out))):
+            out[i] += s[i - start]
+
     def loop(name: str, start: int, stop: int):
         s = pack.sounds[name]
         for i in range(max(0, start), min(stop, len(out))):
             out[i] += s[(i - start) % len(s)]
 
-    motor_on = seek_on = None
+    motor_on = seek_on = bump_at = None
     seek_in = False  # the running seek's direction
     for e in events:
         n = at(e.t_us)
@@ -125,9 +132,13 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
                 loop(pack.own("seek", seek_in, "seek"), seek_on, n + len(pack.sounds[pack.own("step", seek_in, "step")]))
             seek_on = None
         elif e.sound == "BUMP":
-            place("bump", n)
+            if bump_at is not None:  # the last knock, damped by this one
+                place_part("bump", bump_at, n)
+            bump_at = n
         elif e.sound in ("INSERT", "EJECT"):
             place(e.sound.lower(), n)
+    if bump_at is not None:
+        place("bump", bump_at)
     if motor_on is not None:  # still spinning at the end of the trace
         loop("spin", motor_on, len(out))
     if seek_on is not None:

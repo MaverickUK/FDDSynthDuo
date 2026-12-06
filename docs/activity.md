@@ -19,7 +19,7 @@ The drive build prints one `ACT` line per event:
 | `ACT <t> STEP IN\|OUT <cyl>` | One step, on its own (or a seek's first) | `step_in.wav` or `step_out.wav` (else `step.wav`): the head starting from rest |
 | `ACT <t> SEEK_START IN\|OUT <cyl>` | A second step close behind the first: a seek begins | `seek_in.wav` or `seek_out.wav` (else `seek.wav`) looping: the head travelling |
 | `ACT <t> SEEK_END <cyl> <steps>` | No step for three of the seek's step periods (6-20 ms): the seek is over | `stop_in.wav` or `stop_out.wav`, the head landing, as the loop stops (without them, the loop rings on one `step.wav` longer) |
-| `ACT <t> BUMP OUTER\|INNER` | A step out at cylinder 0, or in at the last cylinder: the head knocks the stop and stays put | `bump.wav`; a run of them is the recalibrate "grind" |
+| `ACT <t> BUMP OUTER\|INNER` | A step out at cylinder 0, or in at the last cylinder: the head knocks the stop and stays put | `bump.wav`, cutting the last bump short if it's still ringing: a run of them is the recalibrate "grind", a buzz of knocks at one knock's level |
 | `ACT <t> INSERT` / `EJECT` | A disk goes in or out (console `d` now; a button later) | `insert.wav`, `eject.wav` |
 
 The motor waits 1 ms (`DriveObserver::MOTOR_HOLD_US`) before it's heard either way: the Feather host pulses the motor line for up to 34 µs at the start of every command, as it sets its pins up, and a real motor doesn't notice that. 1 ms is nothing beside a spin-up.
@@ -84,6 +84,8 @@ How the synth plays the head's sounds (`synth::Mixer`, and `host/fddproto/player
 - **`STEP`** plays `step_in` or `step_out` by the step's direction; a pack without one plays `step`. A seek's first step is a `STEP`, so this is also the start of every seek.
 - **`SEEK_START`** loops `seek_in` or `seek_out` (else `seek`) from the second step.
 - **`SEEK_END`**, with `stop_in` or `stop_out` for the seek's direction, stops the loop at once and plays the stop: the head landing. Without a stop, the loop runs on for one step's length, the last click's tail, as before these sounds existed.
+
+A **`BUMP`** cuts the last bump short if it's still playing, as a knock damps the ring of the one before. A grind is knocks 3 ms apart and a bump about 100 ms long: stacked, 30 of them summed to full scale and clipped, far louder than anything else (0.25.0-dev.7).
 
 Every direction sound is optional, alone or in any mix, so older packs play as they always did. The Sounds screen shows a `+` after `step` and `seek` when the pack has both directions of each. A pack that has them should still have `step.wav` and `seek.wav` (copies of the `_in` ones will do): the firmware needs them to load the pack, and firmware before 0.25.0-dev.5 plays only those.
 

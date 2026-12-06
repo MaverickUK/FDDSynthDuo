@@ -133,7 +133,7 @@ What it does, all at 22.05 kHz after a 40 Hz high-pass (the room's rumble):
   - `spin`: 3 revolutions, measured by the envelope's repeat (the TEAC: 199.95 ms, 300 RPM), from where the disk turns with no head moves, looped;
   - `spindown`: 0.8 s from just before the motor's level drops by 8 dB, where the drive stops it by itself.
 - **No bump of its own:** a USB floppy finds track 0 by its sensor and never knocks the stop. `--borrow` takes another pack's, at that pack's level against its own step.
-- **One gain for the whole pack** (as `make_drive_pack.py`): a step 6 dB under full scale, nothing but the bump over it, so the drive's own balance holds: the TEAC's motor is quiet, about 25 dB under its steps.
+- **One gain for the whole pack,** its loudest sound (a step from rest) at -1 dBFS, so the drive's own balance holds: the TEAC's motor is quiet, about 25 dB under its steps. The older packs put a step 6 dB lower, to leave room for a louder bump; at that level TeacUSB's motor was 6 dB under RealDrive's and the pack sounded quiet beside it. The borrowed bump is scaled down to the peak, never clipped.
 
 It writes `firmware/samples/<name>/` and `pack_notes.json` beside the WAVs (the step period and its spread, the revolution, the gain, and where each cut came from), and prints the same. `firmware/host/tests/test_head_pack.py` runs it on a simulated session.
 

@@ -132,8 +132,9 @@ def test_balance_and_pool(made):
     _, sounds, _ = made
     peak = {k: np.abs(v).max() for k, v in sounds.items()}
     steps = max(peak["step_in"], peak["step_out"])
-    assert steps == pytest.approx(cutter.PEAK / 2, rel=0.01)  # a step 6 dB under full scale
-    assert max(v for k, v in peak.items() if k != "bump") <= cutter.PEAK + 1e-9
+    assert max(peak.values()) == pytest.approx(cutter.PEAK, rel=0.01)  # the loudest at -1 dBFS
+    assert max(peak.values()) <= cutter.PEAK + 1e-9  # the bump too: scaled, not clipped
+    assert np.sum(np.abs(sounds["bump"]) >= cutter.PEAK - 1e-6) < 3
     # The travel is quieter than a step from rest; the stop sounds.
     assert peak["seek_in"] < steps / 2 and peak["stop_in"] > peak["seek_in"]
     assert sum(len(v) for v in sounds.values()) * 2 <= cutter.POOL_BYTES
