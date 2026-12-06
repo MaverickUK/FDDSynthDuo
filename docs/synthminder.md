@@ -66,7 +66,7 @@ Each is a sentence in the HDD Synth's format: `$BODY*CS`, with CS the XOR of BOD
 | `FDC,1,VOL,<0-100>` | `$FDK,1,VOL,OK,` |
 | `FDC,1,SET,<key>,<value>` | `$FDK,1,SET,OK,`: into FDDSYNTH.CFG once the drive is idle, from the next power-on. The value may hold commas (`drive`'s `a,b`): the fields after the key are joined again. `-` clears `device0` or `device1` (the drive then starts with the last disk in) |
 
-STATUS's keys: `firmware`, `drives` (`A`, `AB`), `mailbox` (the drive the request came through), `volume`, `pack` and `pack_index`, then for each drive by its letter (`a_`, `b_`): `disk` (the image, `welcome`, `generated`, or `-` for none), and with a disk in, `kb`, `format` (e.g. `1440 KB MFM 300 rpm`), `cylinder`, `motor` and `protect` (`on`/`off`).
+STATUS's keys: `firmware`, `drives` (`A`, `AB`), `mailbox` (the drive the request came through, or `link` from SynthWifi), `volume`, `pack` and `pack_index`, then for each drive by its letter (`a_`, `b_`): `disk` (the image, `welcome`, `generated`, or `-` for none), and with a disk in, `kb`, `format` (e.g. `1440 KB MFM 300 rpm`), `cylinder`, `motor` and `protect` (`on`/`off`).
 
 **Errors:** a change that wasn't done answers `$FDK,1,<what>,ERR,<reason>`:
 - `notfound`: no image of that name;
@@ -81,6 +81,16 @@ STATUS's keys: `firmware`, `drives` (`A`, `AB`), `mailbox` (the drive the reques
 A request that isn't a sentence, or not version 1: `$FDK,1,REQUEST,ERR,invalid`. One the drive doesn't know: `$FDK,1,<its first word>,ERR,unknown`. Values never contain `,`, `*` or `$`: they become `_`.
 
 **Swapping the drive the request came through:** the reply must still be read from it, so the swap waits until the head leaves cylinder 82 (SynthMinder seeks back to cylinder 0 after a change), or 1.5 s. Then the drive ejects and inserts as usual, and DOS sees the disk change.
+
+## SynthWifi's link: the same sentences on a UART
+
+[SynthWifi](https://github.com/MaverickUK/SynthWifiPrototype), a XIAO ESP32C3 on Wi-Fi, sends these same sentences on a UART, so its pages at http://synthwifi.local show and change the drive as SynthMinder does (its `docs/link.md`). From 0.25.0-dev.9 the drive answers them there with the same code (`firmware/src/duo_link.*`, host-tested in `test_mailbox.cpp`):
+
+- **The wires (rev C):** UART1 on the spare header J14: pin 5, GPIO 40 (TX), to the XIAO's D3 (GPIO 5); pin 6, GPIO 41 (RX), to its D2 (GPIO 4); pin 1, 3V3, and pin 2, GND, power it. 115200 baud, 8N1.
+- **A line** is a request ending in LF (a CR before it ignored), up to 160 characters. One that isn't a sentence with the right checksum is ignored, with no reply (`s`: the second number of `link=`).
+- **The reply** is the mailbox's, each sentence ending in CR LF, sent back to back. No sector limit: FILES sends every image (up to 4 KB of reply).
+- **STATUS's `mailbox`** is `link`, and an INSERT or EJECT starts at once: the request came through no drive, so there's no reply to wait for the PC to read.
+- **Core 0 never waits on it:** each pass of the main loop takes what arrived and tops up the UART's FIFO, so a long reply goes out over many passes, with the audio serviced between.
 
 ## To settle on a PC
 

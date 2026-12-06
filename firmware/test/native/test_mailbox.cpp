@@ -9,6 +9,7 @@
 
 #include "check.h"
 #include "duo_commands.h"
+#include "duo_link.h"
 #include "machine.h"
 #include "mailbox.h"
 #include "sentence.h"
@@ -428,6 +429,82 @@ TEST(test_mailbox_ignores_stray_writes) {
     CHECK(!r.m.d.writeProtected());
 }
 
+// ---- SynthWifi's link: the same sentences on a UART --------------------------------------
+
+// Feeds `text` to the link a byte at a time, and takes everything it queued,
+// `chunk` bytes at a time (a UART's FIFO).
+std::string linkSay(duo::Link& link, const std::string& text, uint32_t chunk = 32) {
+    for (char c : text) link.take(c);
+    std::string out;
+    uint32_t n;
+    for (const char* p; (p = link.pending(n)), n;) {
+        uint32_t k = n < chunk ? n : chunk;
+        out.append(p, k);
+        link.sent(k);
+    }
+    return out;
+}
+
+// `body`'s sentence ending in CR LF, as the link sends it.
+std::string crlf(const char* body) {
+    std::string s = line(body);
+    return s.substr(0, s.size() - 1) + "\r\n";
+}
+
+TEST(test_link_answers_as_the_mailbox_does) {
+    FakeDuo d;
+    d.two = true;
+    duo::Link link(d);
+    std::string r = linkSay(link, line("FDQ,1,STATUS"));
+    CHECK(contains(r, crlf("FDV,1,firmware,9.9.9")));
+    CHECK(contains(r, crlf("FDV,1,mailbox,link")));
+    CHECK(contains(r, crlf("FDV,1,b_disk,-")));
+    // Every line ends in CR LF.
+    for (size_t at = 0; (at = r.find('\n', at)) != std::string::npos; ++at) CHECK(at > 0 && r[at - 1] == '\r');
+    // A swap starts at once: the request came through no drive.
+    std::string req = line("FDC,1,INSERT,B,DISK2.IMG");
+    req.insert(req.size() - 1, "\r");  // CR LF from SynthWifi
+    CHECK_STR(linkSay(link, req), crlf("FDK,1,INSERT,OK,"));
+    CHECK_EQ(d.last_asked_on, duo::LINK);
+    CHECK_EQ(link.requests(), 2u);
+}
+
+TEST(test_link_sends_every_file) {
+    FakeDuo d;
+    d.images.clear();
+    for (int i = 0; i < 70; ++i) d.images.push_back("GAMEDISK" + std::to_string(i) + ".IMG");
+    duo::Link link(d);
+    std::string r = linkSay(link, line("FDQ,1,FILES"));
+    CHECK(r.size() > mailbox::REPLY_TEXT_MAX);  // more than five sectors hold
+    CHECK(contains(r, crlf("FDF,1,69,70,GAMEDISK69.IMG,1440,I")));
+}
+
+TEST(test_link_ignores_what_isnt_a_sentence) {
+    FakeDuo d;
+    duo::Link link(d);
+    CHECK_STR(linkSay(link, "hello\n\n"), "");
+    std::string bad = line("FDC,1,VOL,10");
+    bad[bad.size() - 2] ^= 1;  // a wrong checksum
+    CHECK_STR(linkSay(link, bad), "");
+    CHECK_STR(linkSay(link, std::string(300, 'x') + "\n"), "");
+    CHECK_EQ(d.vol, 75);
+    CHECK_EQ(link.ignored(), 3u);
+    // And the next good one is answered.
+    CHECK_STR(linkSay(link, line("FDC,1,VOL,10")), crlf("FDK,1,VOL,OK,"));
+    CHECK_EQ(d.vol, 10);
+}
+
+TEST(test_link_holds_a_request_while_replying) {
+    FakeDuo d;
+    duo::Link link(d);
+    for (char c : line("FDQ,1,PACKS")) link.take(c);
+    CHECK(link.sending());
+    for (char c : line("FDC,1,VOL,20")) link.take(c);  // before the reply has gone
+    std::string r = linkSay(link, "");
+    CHECK_STR(r, crlf("FDP,1,0,2,Recorded") + crlf("FDP,1,1,2,Placeholder") + crlf("FDK,1,VOL,OK,"));
+    CHECK_EQ(d.vol, 20);
+}
+
 }  // namespace
 
 void runMailboxTests() {
@@ -446,4 +523,8 @@ void runMailboxTests() {
     RUN(test_mailbox_runs_a_request_once);
     RUN(test_mailbox_ignores_stray_writes);
     RUN(test_mailbox_with_no_disk_in);
+    RUN(test_link_answers_as_the_mailbox_does);
+    RUN(test_link_sends_every_file);
+    RUN(test_link_ignores_what_isnt_a_sentence);
+    RUN(test_link_holds_a_request_while_replying);
 }

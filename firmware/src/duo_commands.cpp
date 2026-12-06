@@ -82,15 +82,19 @@ int driveByLetter(const Duo& duo, const sentence::Parsed& p, size_t i) {
 void status(Duo& duo, unsigned drive, Reply& r) {
     r.addf("FDV,1,firmware,%s", Clean(duo.firmware()).text);
     char letters[4] = {};
-    DriveInfo asked;
-    duo.driveInfo(drive, asked);
     for (unsigned d = 0; d < duo.drives() && d < 3; ++d) {
         DriveInfo info;
         duo.driveInfo(d, info);
         letters[d] = info.letter;
     }
     r.addf("FDV,1,drives,%s", letters);
-    r.addf("FDV,1,mailbox,%c", asked.letter);
+    if (drive < duo.drives()) {
+        DriveInfo asked;
+        duo.driveInfo(drive, asked);
+        r.addf("FDV,1,mailbox,%c", asked.letter);
+    } else {
+        r.add("FDV,1,mailbox,link");
+    }
     r.addf("FDV,1,volume,%d", duo.volume());
     if (duo.packCount()) {
         r.addf("FDV,1,pack,%s", Clean(duo.packName(duo.packIndex())).text);

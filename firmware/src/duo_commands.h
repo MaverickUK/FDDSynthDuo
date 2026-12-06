@@ -3,7 +3,8 @@
 // pretend drive; main.cpp's `Duo` is the real one.
 //
 // Requests (`$FDQ` asks, `$FDC` changes) and their replies:
-//   FDQ,1,STATUS          one $FDV,1,<key>,<value> per value
+//   FDQ,1,STATUS          one $FDV,1,<key>,<value> per value (`mailbox`: the
+//                         drive asked through, or `link`)
 //   FDQ,1,FILES[,<from>]  $FDF,1,<index>,<count>,<name>,<KB>,<kind> per image
 //                         from image <from> (0 if left out), as many as fit;
 //                         SynthMinder asks again from the next. Kind: I a
@@ -75,6 +76,10 @@ public:
 protected:
     ~Duo() = default;
 };
+
+// `drive` for a request that came through no drive: SynthWifi's UART link
+// (duo_link.h). STATUS's `mailbox` is then `link`, and swaps start at once.
+constexpr unsigned LINK = 0xFF;
 
 // The reply to one request (`$...*CS`, CR LF or not), as sentences each
 // ending in a line feed; returns their length.

@@ -64,6 +64,7 @@
 #include "wdata_pio.h"
 #include "write_burst.h"
 #include "duo_commands.h"
+#include "duo_link.h"
 #include "mailbox.h"
 #endif
 
@@ -1320,6 +1321,31 @@ static FirmwareDuo g_duo;
 static duo::MailboxHandler g_mailbox_handler(g_duo);
 static mailbox::Handler& mailboxHandler() { return g_mailbox_handler; }
 
+// ---- SynthWifi's link ---------------------------------------------------------------
+//
+// The same sentences on UART1, rev C's J14 (config.h, duo_link.h): SynthWifi's pages
+// change the drive as SynthMinder does. Core 0 never waits on the UART: a
+// pass takes what has arrived and tops up its FIFO, so a long reply (FILES)
+// goes out over many passes, with the audio serviced between.
+static duo::Link g_link(g_duo);
+static SerialUART& LinkUart = Serial2;  // UART1
+
+static void beginLink() {
+    LinkUart.setTX(cfg::PIN_LINK_TX);
+    LinkUart.setRX(cfg::PIN_LINK_RX);
+    LinkUart.setFIFOSize(256);  // a whole request, should a pass be slow
+    LinkUart.begin(cfg::LINK_BAUD);
+}
+
+static void serviceLink() {
+    for (int i = 0; i < 256 && LinkUart.available(); ++i) g_link.take(char(LinkUart.read()));
+    uint32_t n;
+    const char* p = g_link.pending(n);
+    uint32_t k = 0;
+    while (k < n && k < 32 && LinkUart.availableForWrite()) LinkUart.write(uint8_t(p[k++]));
+    if (k) g_link.sent(k);
+}
+
 static void serviceMailbox() {
     MailboxSwap& w = g_mailbox_swap;
     if (w.waiting) {
@@ -1413,6 +1439,8 @@ static void printStats() {
         Serial.printf(" mailbox%u=%s:%lu/%lu/%lu", i, mb.active() ? "on" : "off", (unsigned long)mb.exchanges(),
                       (unsigned long)mb.repeats(), (unsigned long)mb.rejected());
     }
+    // SynthWifi's link: requests answered, lines that weren't one.
+    Serial.printf(" link=%lu/%lu", (unsigned long)g_link.requests(), (unsigned long)g_link.ignored());
     Serial.printf(" decode_kbps=%lu decode_bytes=%llu finish_us_max=%lu burst_gap_us_max=%lu",
                   (unsigned long)(g_decode_us_sum ? g_decode_bytes * 1000 / g_decode_us_sum : 0),
                   (unsigned long long)g_decode_bytes, (unsigned long)g_finish_us_max,
@@ -1708,6 +1736,7 @@ void setup() {
     panel::begin();  // first: looking for the display can block briefly, before anything runs
     chooseDisks();
     if (g_card) panel::model().setVolume(g_settings.volume);
+    beginLink();
 #endif
     printReady();
 }
@@ -1741,6 +1770,7 @@ void loop() {
     servicePack();      // only when the drive is idle
     serviceSettings();  // likewise
     serviceMailbox();
+    serviceLink();
 #endif
     handleConsole();
 

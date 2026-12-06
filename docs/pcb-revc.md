@@ -38,7 +38,7 @@ The RP2350B gets the BB48R's pins, flash and PSRAM, so the `bb48_drive` firmware
 - GPIO 30: the microSD socket's card detect, pulled up.
 - GPIO 36 and 42: floppy pins 4 and 6, read only. Pin 6 is the fourth drive select (DS3) on Shugart hosts; pin 4 means different things to different machines. Each has a 10 kΩ pull-up and a 1 kΩ series resistor, and no 1 kΩ termination, so a host that uses them some other way barely notices. The firmware ignores them until a host needs them.
 - GPIO 37: the board ID, tied to GND through 4.7 kΩ (R62). The BB48R leaves GPIO 37 open, so with the internal pull-up on, it reads high on the BB48R and low on rev C: one firmware build can find out which board it's on, and only use GPIO 29 and 30 on rev C. 4.7 kΩ is under the 8.2 kΩ that erratum E9 asks for, so it reads low even without the pull-up.
-- GPIO 38–41: J14, a 2 × 3 header (not fitted): 1 = 3V3, 2 = GND, 3–6 = GPIO 38, 39, 40 and 41. GPIO 40 and 41 are also ADC inputs. For whatever comes later, such as a display or buttons on the bezel; solder in a header or wires.
+- GPIO 38–41: J14, a 2 × 3 header (not fitted): 1 = 3V3, 2 = GND, 3–6 = GPIO 38, 39, 40 and 41. GPIO 40 and 41 are also ADC inputs. For whatever comes later, such as a display or buttons on the bezel; solder in a header or wires. **GPIO 40 and 41 are SynthWifi's link** (UART1, TX on 40; [synthminder.md](synthminder.md#synthwifis-link-the-same-sentences-on-a-uart)), with the XIAO powered from pins 1 and 2.
 
 All of them go into `config.h` as planned pins in the firmware step, so `test_no_pin_used_twice` covers them.
 

@@ -15,7 +15,7 @@ SRC := src/fdd_signals.cpp src/trace_format.cpp src/short_test.cpp src/head.cpp 
        src/drive.cpp src/ibm_track.cpp src/rdata_stream.cpp src/cylinder_loader.cpp src/activity.cpp \
        src/mfm_decode.cpp src/track_write.cpp src/write_burst.cpp src/synth.cpp src/wav.cpp src/ui.cpp \
        src/screens.cpp src/canvas.cpp src/settings.cpp src/image_cache.cpp src/bus.cpp src/img_cfg.cpp src/amiga_track.cpp src/welcome_disk.cpp src/hfe.cpp \
-       src/mailbox.cpp src/duo_commands.cpp src/sound_test.cpp
+       src/mailbox.cpp src/duo_commands.cpp src/duo_link.cpp src/sound_test.cpp
 TESTS := $(wildcard test/native/*.cpp)
 
 comma := ,

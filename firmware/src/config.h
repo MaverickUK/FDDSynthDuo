@@ -103,6 +103,13 @@ constexpr unsigned PIN_ENC_B = 33;
 constexpr unsigned PIN_ENC_BUTTON = 34;
 constexpr unsigned PIN_ACTION_BUTTON = 35;
 
+// SynthWifi's link (duo_link.h): UART1 on rev C's spare header J14, 3.3 V,
+// 8N1, 115200. J14's 3V3 and GND power the XIAO. GPIO 40 and 41 are the only
+// pair there UART1 can use, TX on 40.
+constexpr unsigned PIN_LINK_TX = 40;  // J14 pin 5: to SynthWifi's RX (XIAO D3, GPIO 5)
+constexpr unsigned PIN_LINK_RX = 41;  // J14 pin 6: from SynthWifi's TX (XIAO D2, GPIO 4)
+constexpr unsigned LINK_BAUD = 115200;
+
 // An SSD1306 128x64 at the usual address. A frame is 1,032 bytes on the bus:
 // 23 ms at 400 kHz, fed to the I2C FIFO a few bytes per pass of core 0's
 // loop, so it never holds anything up.

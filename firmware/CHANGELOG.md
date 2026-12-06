@@ -4,6 +4,14 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.9] - 2026-12-06
+
+### Added
+- **SynthWifi's link:** the drive answers SynthMinder's sentences on UART1 too, rev C's J14 (GPIO 40 TX, 41 RX, 115200 8N1), so [SynthWifi](https://github.com/MaverickUK/SynthWifiPrototype)'s pages show and change it: the disks, the pack, the volume, the settings. Same answers as the mailbox's, each line ending in CR LF, with no sector limit; STATUS's `mailbox` is `link`, and a swap starts at once (`src/duo_link.*`, [docs/synthminder.md](../docs/synthminder.md#synthwifis-link-the-same-sentences-on-a-uart)). `s` shows `link=<requests>/<ignored>`.
+
+### Changed
+- **TeacUSB is 4-5 dB louder:** in a real PC's case it was hard to hear even at full volume. `scripts/make_head_pack.py --limit 9` holds the thumps' peaks 9 dB down (a 1 ms look-ahead limiter) and raises the whole pack by 9 dB; on a DOS session that's 4-5 dB louder, the travel and motor 9 dB. Rev C now fits R61 (100 kΩ), for the amp's 15 dB rather than 9 ([docs/pcb-revc.md](../docs/pcb-revc.md#the-amp)).
+
 ## [0.25.0-dev.8] - 2026-12-06
 
 ### Changed
