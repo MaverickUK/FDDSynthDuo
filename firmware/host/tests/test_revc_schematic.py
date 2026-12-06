@@ -110,7 +110,7 @@ def test_board_id_strap(netlist):
 
 
 def test_amp_gain_pad(netlist):
-    """The amp's GAIN pin is open (9 dB); R61, not fitted, would take it to GND (12 dB, or 15 dB with 100k)."""
+    """R61 (100k) takes the amp's GAIN pin to GND: 15 dB. (Open, as the first boards left it, is 9 dB: too quiet in a PC.)"""
     nets, _ = netlist
     assert net_of(nets, "U5", "2") == {("U5", "2"), ("R61", "1")}
     assert ("R61", "2") in nets["GND"]

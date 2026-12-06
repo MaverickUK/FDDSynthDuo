@@ -426,7 +426,8 @@ LCSC = {
     "R57": "C25744", "R58": "C25744",                           # 10k: floppy pins 4 and 6
     "R59": "C11702", "R60": "C11702",                           # 1k: their series resistors
     "R62": "C25900",                                            # 4.7k 0402: the board ID strap
-    # Not fitted, so no LCSC number: R61 (the amp's gain), J14 (the spare GPIO header).
+    "R61": "C25741",                                            # 100k 0402: the amp's gain, 15 dB
+    # Not fitted, so no LCSC number: J14 (the spare GPIO header).
     "C1": "C1525",                                               # 100nF: SN7407
     "C2": "C52923", "C3": "C52923", "C4": "C15850",              # 1uF, 1uF, 10uF: LM66200 in/out
     "C5": "C59461", "C6": "C59461",                              # 22uF 0603: +5V bulk (the amp's peaks)
@@ -685,13 +686,14 @@ def audio_sheet(sh):
     sh.note("The amp: a MAX98357A, as on the HDD Synth MK5 (its amplifier sheet), on GPIO 26-28.\n"
             "SD_MODE high (R40, or GPIO 29 high) plays the left channel; the firmware sends the same\n"
             "sample on both. GPIO 29 low shuts it down (silence without hiss).\n"
-            "GAIN open: 9 dB. R61, not fitted, takes it to GND: a solder bridge (0R) for 12 dB, 100k for 15 dB.", 20, 20, 1.6)
+            "GAIN: R61 (100k) to GND, 15 dB, the amp's most: at 9 dB (GAIN open), as on the MK5, it was too quiet\n"
+            "in a PC's case. 0R gives 12 dB; with R61 off, 9 dB.", 20, 20, 1.6)
     sh.part("Audio:MAX98357A", "U5", "MAX98357A", 101.6, 101.6,
             {"1": "I2S_DIN", "2": "AMP_GAIN", "3": "GND", "4": "AMP_SD", "7": "+5V", "8": "+5V", "9": "SPK_P_AMP",
              "10": "SPK_N_AMP", "11": "GND", "14": "I2S_LRCLK", "15": "GND", "16": "I2S_BCLK", "17": "GND"},
             "Package_DFN_QFN:TQFN-16-1EP_3x3mm_P0.5mm_EP1.23x1.23mm_ThermalVias")
     sh.r("R40", "10k", 50.8, 129.54, "+3V3", "AMP_SD")
-    sh.part("Device:R", "R61", "DNP", 66.04, 129.54, {"1": "AMP_GAIN", "2": "GND"}, R0402, dnp=True)
+    sh.part("Device:R", "R61", "100k", 66.04, 129.54, {"1": "AMP_GAIN", "2": "GND"}, R0402)
     sh.c("C31", "100nF", 50.8, 73.66, "+5V", "GND")
     sh.c("C32", "10uF", 63.5, 73.66, "+5V", "GND", C0805)
     sh.part("Device:FerriteBead_Small", "FB1", "BLM21PG221", 162.56, 93.98, {"1": "SPK_P_AMP", "2": "SPK_P"},

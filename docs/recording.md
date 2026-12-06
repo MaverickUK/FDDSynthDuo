@@ -118,7 +118,7 @@ Moves are a second apart, so each one's ringing has died before the next. Everyt
 ### Cutting the pack
 
 ```
-scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive --grind Recorded --audition /tmp/teac.wav
+scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive --grind Recorded --limit 9 --audition /tmp/teac.wav
 ```
 
 What it does, all at 22.05 kHz after a 40 Hz high-pass (the room's rumble):
@@ -133,8 +133,9 @@ What it does, all at 22.05 kHz after a 40 Hz high-pass (the room's rumble):
   - `spinup`: 0.6 s from the motor's start (the drive's read completes at speed);
   - `spin`: 3 revolutions, measured by the envelope's repeat (the TEAC: 199.95 ms, 300 RPM), from where the disk turns with no head moves, looped;
   - `spindown`: 0.8 s from just before the motor's level drops by 8 dB, where the drive stops it by itself.
-- **No bump or grind of its own:** a USB floppy finds track 0 by its sensor and never knocks the stop. `--borrow` takes another pack's bump, at that pack's level against its own step. `--grind` takes another pack's grind (Recorded's, cut from a real recalibrate), at its loudness against that pack's seek, put against this pack's `seek_in`: Recorded's is 13 dB over its seek (in RMS), as on the drive it came from. It is never louder, at its peak, than a step from rest here: TeacUSB's lands at -7 dBFS, 6 dB under a step.
+- **No bump or grind of its own:** a USB floppy finds track 0 by its sensor and never knocks the stop. `--borrow` takes another pack's bump, at that pack's level against its own step. `--grind` takes another pack's grind (Recorded's, cut from a real recalibrate), at its loudness against that pack's seek, put against this pack's `seek_in`: Recorded's is 13 dB over its seek (in RMS), as on the drive it came from. It is never louder, at its peak, than a step from rest here: with `--limit 9`, TeacUSB's reaches that cap, 10.4 dB over its travel rather than 13.3.
 - **One gain for the whole pack,** its loudest sound (a step from rest) at -1 dBFS, so the drive's own balance holds: the TEAC's motor is quiet, about 25 dB under its steps. The older packs put a step 6 dB lower, to leave room for a louder bump; at that level TeacUSB's motor was 6 dB under RealDrive's and the pack sounded quiet beside it. The borrowed bump is scaled down to the peak, never clipped.
+- **`--limit` makes the pack louder** (TeacUSB: 9 dB). In a real PC's case, with FDD Bench running, TeacUSB was hard to hear even at full volume. A step from rest is the loudest sound by far: its first 18 ms come within a few dB of full scale, while a DOS session averages about 20 dB under. So the volume can't go up without clipping the thumps. `--limit DB` first holds every sound's peaks `DB` under the loudest's, with a gain that ramps down over 1 ms ahead of each peak (no clipped sample) and recovers over 20 ms, then raises the whole pack by `DB`. Only the steps', stops' and bump's thumps are held down; the travel, motor and grind come up the full `DB`. Since a thump is loud for its whole first 18 ms, a session gets louder by less than `DB`: 6 dB of limiting gives about 3 dB on a session, 9 gives 4-5, and 12 gives 5-6 but flattens the thumps. Loops are never limited (they'd lose their seams): the cutter refuses a `--limit` that would. The rest has to come from the amp's gain (rev C fits R61 for 15 dB: [pcb-revc.md](pcb-revc.md#the-amp)).
 
 It writes `firmware/samples/<name>/` and `pack_notes.json` beside the WAVs (the step period and its spread, the revolution, the gain, and where each cut came from), and prints the same. `firmware/host/tests/test_head_pack.py` runs it on a simulated session.
 

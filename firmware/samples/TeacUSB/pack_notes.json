@@ -5,7 +5,8 @@
   4.15,
   4.18
  ],
- "gain_db": 12.4,
+ "gain_db": 21.4,
+ "limit_db": 9.0,
  "cuts": {
   "step_in": "77.438 s: cylinder 50 to 51, the most typical of 9",
   "seek_in": "152.736 s on: a full stroke's travel, 77 steps from its second, the first 70 ms (the start's ring) replaced; the most typical of 5",
@@ -20,6 +21,6 @@
   "spindown": "19.801 s: the motor stopping by itself, 0.8 s; the most typical of 3",
   "revolution_ms": 199.95,
   "bump": "borrowed from RealDrive: +6.0 dB against a step there, +0.0 dB here (at the peak)",
-  "grind": "borrowed from Recorded: +13.3 dB against its seek there, +13.3 dB against seek_in here"
+  "grind": "borrowed from Recorded: +13.3 dB against its seek there, +10.4 dB against seek_in here"
  }
 }

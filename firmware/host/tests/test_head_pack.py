@@ -144,6 +144,17 @@ def test_balance_and_pool(made):
     assert sum(len(v) for v in sounds.values()) * 2 <= cutter.POOL_BYTES
 
 
+def test_limit_makes_it_louder(run, made, tmp_path):
+    # --limit holds the thumps' peaks down and raises everything else by as much.
+    _, plain, _ = made
+    loud, notes = cutter.make_pack(run, tmp_path, REPO / "samples" / "Placeholder", None, 6)
+    assert notes["limit_db"] == 6
+    assert np.abs(loud["seek_in"]).max() == pytest.approx(np.abs(plain["seek_in"]).max() * 10 ** (6 / 20), rel=0.01)
+    assert np.abs(loud["seek_in"]).max() <= cutter.PEAK
+    peaks = [np.abs(v).max() for k, v in loud.items() if k != "bump"]
+    assert max(peaks) == pytest.approx(cutter.PEAK, rel=0.01) and max(peaks) <= cutter.PEAK + 1e-9
+
+
 def test_loops_are_whole(made):
     _, sounds, _ = made
     n_step = int(round(STEP_S * cutter.RATE))

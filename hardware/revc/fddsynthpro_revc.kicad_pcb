@@ -10388,7 +10388,7 @@
 				)
 			)
 		)
-		(property "Value" "DNP"
+		(property "Value" "100k"
 			(at 0 1.17 0)
 			(layer "F.Fab")
 			(uuid "1bea317d-0e2b-4344-a78b-a9bc35495054")
@@ -10433,8 +10433,20 @@
 				)
 			)
 		)
+		(property "LCSC Part Number" "C25741"
+			(at 0 0 0)
+			(layer "F.SilkS")
+			(hide yes)
+			(uuid "55107e95-e116-451d-a00a-000bc1a87030")
+			(effects
+				(font
+					(size 1.27 1.27)
+					(thickness 0.15)
+				)
+			)
+		)
 		(path "/5259188a-413d-59e3-ba62-1a796a5478c9/1173cef4-56b3-51f2-8d56-4bb99be3c3e8")
-		(attr smd dnp)
+		(attr smd)
 		(duplicate_pad_numbers_are_jumpers no)
 		(fp_line
 			(start -0.153641 -0.38)

@@ -66,6 +66,9 @@ TRAVEL_STEPS = 77        # step-periods in a travel sound (synth::Mixer::TRAVEL_
 RING_S = 0.070           # a step from rest rings this long
 STEP_S = 0.070           # a step's cut, from its rise: its ring has died by then
 STOP_S = 0.070
+LIMIT_ATTACK_S = 0.001   # the limiter's look-ahead
+LIMIT_RELEASE_S = 0.020  # and its recovery
+LOOPS = ("spin", "seek", "seek_in", "seek_out")  # never limited: they must stay seamless
 SPINUP_S = 0.60          # from the motor's start: at speed (the drive's read completes) by then
 SPIN_REVS = 3
 SPINDOWN_S = 0.80
@@ -349,14 +352,47 @@ def read_wav(path: Path) -> np.ndarray:
     return y.astype(float) / 32768
 
 
-def balance(sounds: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], float]:
+def limit(x: np.ndarray, ceiling: float) -> np.ndarray:
+    """x with its peaks held to the ceiling: a gain that falls to meet each
+    peak LIMIT_ATTACK_S ahead of it (so never a clipped sample) and recovers
+    over LIMIT_RELEASE_S. Only a step's or stop's first few milliseconds go
+    over: the thump's attack, not its ring."""
+    need = np.minimum(1.0, ceiling / np.maximum(np.abs(x), 1e-12))
+    ahead = int(LIMIT_ATTACK_S * RATE)
+    # The lowest gain needed from here to `ahead` samples on, ramped down to it.
+    g = np.array([need[i: i + ahead + 1].min() for i in range(len(x))])
+    g = np.convolve(np.concatenate([np.ones(ahead), g]), np.ones(ahead + 1) / (ahead + 1), "valid")[: len(x)]
+    g = np.minimum(g, need)  # the ramp's average can sit a hair over a peak's need
+    # Release: the gain climbs back no faster than the time constant allows.
+    a = np.exp(-1 / (LIMIT_RELEASE_S * RATE))
+    out = g.copy()
+    for i in range(1, len(out)):
+        out[i] = min(g[i], a * out[i - 1] + (1 - a) * g[i])
+    return x * out
+
+
+def balance(sounds: dict[str, np.ndarray], limit_db: float = 0.0) -> tuple[dict[str, np.ndarray], float]:
     """One gain, the loudest sound at the peak: a step from rest, on a
     drive whose travel and motor are as quiet as a USB floppy's. (The older
     packs put a step 6 dB under, leaving room for a louder bump and for
     bumps piling up; the mixer no longer piles them, and at -7 dBFS this
-    pack's motor was 6 dB under theirs.) The bump comes in after."""
-    peak = {k: np.abs(v).max() for k, v in sounds.items()}
-    gain = PEAK / max(peak.values())
+    pack's motor was 6 dB under theirs.) The bump comes in after.
+
+    With limit_db, every sound's peaks are first held limit_db under the
+    loudest's (limit()), and the pack then gets that much more gain: the
+    whole pack limit_db louder, the thumps' first milliseconds no louder.
+    A step from rest peaks 20 dB over a DOS session's average, so the
+    session could hardly be heard in a PC even at full volume."""
+    top = max(np.abs(v).max() for v in sounds.values())
+    if limit_db:
+        ceiling = top * 10 ** (-limit_db / 20)
+        for k, v in sounds.items():
+            if np.abs(v).max() > ceiling:
+                if k in LOOPS:
+                    raise SystemExit(f"{k} is a loop and would be limited: lower --limit")
+                sounds[k] = limit(v, ceiling)
+        top = ceiling
+    gain = PEAK / top
     return {k: v * gain for k, v in sounds.items()}, gain
 
 
@@ -403,15 +439,15 @@ def write_wav(path: Path, y: np.ndarray) -> None:
 
 
 def make_pack(run_dir: Path, out: Path, borrow: Path | None,
-              grind: Path | None = None) -> tuple[dict[str, np.ndarray], dict]:
+              grind: Path | None = None, limit_db: float = 0.0) -> tuple[dict[str, np.ndarray], dict]:
     run = load_run(run_dir)
     period, each = step_period(run)
     head, head_notes = cut_head(run, period)
     motor, motor_notes = cut_motor(run)
-    sounds, gain = balance(head | motor)
+    sounds, gain = balance(head | motor, limit_db)
     notes = {"run": run_dir.name, "step_ms": round(float(period) * 1000, 3),
              "step_ms_range": [round(float(min(each)) * 1000, 2), round(float(max(each)) * 1000, 2)],
-             "gain_db": round(float(20 * np.log10(gain)), 1), "cuts": head_notes | motor_notes}
+             "gain_db": round(float(20 * np.log10(gain)), 1), "limit_db": limit_db, "cuts": head_notes | motor_notes}
     if borrow:
         notes["cuts"]["bump"] = borrow_bump(sounds, borrow)
     if grind:
@@ -443,11 +479,13 @@ def main() -> int:
     ap.add_argument("--name", default="UsbFloppy", help="the pack's folder under samples/")
     ap.add_argument("--borrow", help="a pack under samples/ to take the bump from")
     ap.add_argument("--grind", help="a pack under samples/ to take the grind from")
+    ap.add_argument("--limit", type=float, default=0.0, metavar="DB",
+                    help="hold the thumps' peaks this far down and make the whole pack that much louder")
     ap.add_argument("--audition", type=Path, help="also write each sound in turn, to listen to")
     args = ap.parse_args()
     out = REPO / "samples" / args.name
     sounds, notes = make_pack(args.run, out, REPO / "samples" / args.borrow if args.borrow else None,
-                              REPO / "samples" / args.grind if args.grind else None)
+                              REPO / "samples" / args.grind if args.grind else None, args.limit)
     for name in NAMES:
         if name in sounds:
             v = sounds[name]

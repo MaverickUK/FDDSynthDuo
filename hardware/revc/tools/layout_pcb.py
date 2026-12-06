@@ -135,7 +135,7 @@ PLACE = {
     "C31": (55.6, 55.2, 90),
     "C32": (55.6, 59.2, 90),
     "R40": (51.6, 60.4, 0),
-    "R61": (51.6, 61.8, 0),        # GAIN to GND, not fitted: under R40
+    "R61": (51.6, 61.8, 0),        # GAIN to GND (100k, 15 dB): under R40
     # Power: the floppy input's fuse and TVS by J8, the ideal-diode mux, and the 3V3 LDO.
     "F1": (80.0, 59.6, 0),
     "D1": (78.4, 66.4, 180),

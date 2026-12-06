@@ -1781,7 +1781,7 @@
 			(embedded_fonts no)
 		)
 	)
-	(text "The amp: a MAX98357A, as on the HDD Synth MK5 (its amplifier sheet), on GPIO 26-28.\nSD_MODE high (R40, or GPIO 29 high) plays the left channel; the firmware sends the same\nsample on both. GPIO 29 low shuts it down (silence without hiss).\nGAIN open: 9 dB. R61, not fitted, takes it to GND: a solder bridge (0R) for 12 dB, 100k for 15 dB."
+	(text "The amp: a MAX98357A, as on the HDD Synth MK5 (its amplifier sheet), on GPIO 26-28.\nSD_MODE high (R40, or GPIO 29 high) plays the left channel; the firmware sends the same\nsample on both. GPIO 29 low shuts it down (silence without hiss).\nGAIN: R61 (100k) to GND, 15 dB, the amp's most: at 9 dB (GAIN open), as on the MK5, it was too quiet\nin a PC's case. 0R gives 12 dB; with R61 off, 9 dB."
 		(exclude_from_sim no)
 		(at 20 20 0)
 		(effects
@@ -2388,7 +2388,7 @@
 		(exclude_from_sim no)
 		(in_bom yes)
 		(on_board yes)
-		(dnp yes)
+		(dnp no)
 		(uuid "1173cef4-56b3-51f2-8d56-4bb99be3c3e8")
 		(property "Reference" "R61"
 			(at 68.072 129.54 90)
@@ -2398,7 +2398,7 @@
 				)
 			)
 		)
-		(property "Value" "DNP"
+		(property "Value" "100k"
 			(at 66.04 129.54 90)
 			(effects
 				(font
@@ -2425,6 +2425,15 @@
 			)
 		)
 		(property "Description" "Resistor"
+			(at 66.04 129.54 0)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(hide yes)
+			)
+		)
+		(property "LCSC Part Number" "C25741"
 			(at 66.04 129.54 0)
 			(effects
 				(font

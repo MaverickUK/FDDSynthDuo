@@ -80,7 +80,7 @@ This is the MK5's amplifier sheet (`HDDSynth/2_prototype_mk5/hardware/amplifier.
 
 The outputs are bridge-tied, so neither speaker wire is ground.
 
-**Gain:** GAIN_SLOT is left open, for 9 dB, as on the MK5. R61 (0402, not fitted, under R40) takes it to GND: a solder bridge across its pads gives 12 dB, a 100 kΩ gives 15 dB. Quieter needs no part: that's the firmware's volume.
+**Gain:** R61 (100 kΩ 0402, under R40) takes GAIN_SLOT to GND, for 15 dB, the amp's most. The first rev C boards left it open (not fitted), for 9 dB as on the MK5. That was too quiet: in a real PC's case, running FDD Bench with TeacUSB, the sound was hard to hear even at full volume (6 December 2026). On those boards, fit a 100 kΩ 0402 at R61, or bridge its pads for 12 dB. Quieter needs no part: that's the firmware's volume.
 
 ## In the bay
 
@@ -158,7 +158,8 @@ It renders as one closed solid (OpenSCAD 2021.01), exported for the slicer as [f
 | 1 kΩ 0402, series on the floppy inputs (R47–R56, R59, R60) | C11702 | | Basic part, as the termination |
 | 10 kΩ 0402, pull-ups on pins 4 and 6 (R57, R58) | C25744 | | Basic part |
 | 4.7 kΩ 0402, board ID (R62) | C25900 | | Basic part |
-| Gain (R61), spare GPIO header (J14) | | | Not fitted: no part |
+| 100 kΩ 0402, the amp's gain (R61) | C25741 | | Basic part. Fitted from 6 December 2026; the first boards left it off |
+| Spare GPIO header (J14) | | | Not fitted: no part |
 | SMAJ5.0A | C113952 | 448,980 | |
 | 1.5 A polyfuse, 1206 (JK-nSMD150/12V) | C2830250 | 15,687 | Basic. The same part as the 6 V JK-nSMD150/6V (C2830249, extended), rated 12 V |
 
