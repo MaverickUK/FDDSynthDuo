@@ -61,17 +61,23 @@ REPO = Path(__file__).resolve().parent.parent
 RATE = 22050
 PEAK = 10 ** (-1 / 20)  # the pack's loudest sample at -1 dBFS (make_recorded_pack.py)
 POOL_BYTES = 160 * 1024  # cfg::SAMPLE_POOL_MAX_BYTES
-LOOP_STEPS = 20          # steps in the shared seek loop
+LOOP_STEPS = 10          # steps in the shared seek loop (a pack must have one; this firmware plays seek_in/seek_out)
 TRAVEL_STEPS = 77        # step-periods in a travel sound (synth::Mixer::TRAVEL_STEPS)
 RING_S = 0.070           # a step from rest rings this long
 STEP_S = 0.070           # a step's cut, from its rise: its ring has died by then
 STOP_S = 0.070
 LIMIT_ATTACK_S = 0.001   # the limiter's look-ahead
 LIMIT_RELEASE_S = 0.020  # and its recovery
+HIGHPASS_ORDER = 4       # --highpass's slope: 24 dB an octave
+# The speaker's cone moves with what's under its resonance (a 40 mm driver:
+# about 350 Hz) and hardly with what's over: a 2nd-order low-pass there
+# stands for how far it moves. --bass caps that.
+SPEAKER_HZ = 350
 LOOPS = ("spin", "seek", "seek_in", "seek_out")  # never limited: they must stay seamless
 SPINUP_S = 0.60          # from the motor's start: at speed (the drive's read completes) by then
-SPIN_REVS = 3
-SPINDOWN_S = 0.80
+SPIN_REVS = 2            # a steady hum: a third turn cost 9 KB of the pool for little
+SPINDOWN_S = 0.45        # its last 200 ms faded: the quiet tail after cost 15 KB, room for insert and eject
+DOOR_S = 0.45            # a borrowed insert or eject, its last 30 ms faded: quiet by then
 
 # Pack sounds the firmware knows, in its order (synth::Pack::NAMES).
 NAMES = ("spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject",
@@ -371,7 +377,32 @@ def limit(x: np.ndarray, ceiling: float) -> np.ndarray:
     return x * out
 
 
-def balance(sounds: dict[str, np.ndarray], limit_db: float = 0.0) -> tuple[dict[str, np.ndarray], float]:
+def highpass(sounds: dict[str, np.ndarray], hz: float) -> dict[str, np.ndarray]:
+    """Every sound without what's under `hz`: the carriage's thump, near
+    110 Hz, which the Duo's 40 mm speaker can't play. At full scale it only
+    throws the cone about, and the speaker rattles at every step from rest;
+    cut, its peaks fall and the pack can be made louder. The original
+    drive's packs (RealDrive, Recorded) hold 20-40 dB less there: the mic
+    heard the USB drive's case thump. A loop is filtered as a loop (three
+    turns, the middle kept), so its seam stays seamless."""
+    sos = signal.butter(HIGHPASS_ORDER, hz, "hp", fs=RATE, output="sos")
+    out = {}
+    for k, v in sounds.items():
+        if k in LOOPS:
+            n = len(v)
+            out[k] = signal.sosfilt(sos, np.tile(v, 3))[n: 2 * n]
+        else:
+            out[k] = signal.sosfilt(sos, v)
+    return out
+
+
+def excursion(x: np.ndarray) -> float:
+    """How far x throws the speaker's cone, as a peak: x under SPEAKER_HZ."""
+    return float(np.abs(signal.sosfilt(signal.butter(2, SPEAKER_HZ, "lp", fs=RATE, output="sos"), x)).max())
+
+
+def balance(sounds: dict[str, np.ndarray], limit_db: float = 0.0,
+            bass_db: float | None = None) -> tuple[dict[str, np.ndarray], float]:
     """One gain, the loudest sound at the peak: a step from rest, on a
     drive whose travel and motor are as quiet as a USB floppy's. (The older
     packs put a step 6 dB under, leaving room for a louder bump and for
@@ -382,7 +413,12 @@ def balance(sounds: dict[str, np.ndarray], limit_db: float = 0.0) -> tuple[dict[
     loudest's (limit()), and the pack then gets that much more gain: the
     whole pack limit_db louder, the thumps' first milliseconds no louder.
     A step from rest peaks 20 dB over a DOS session's average, so the
-    session could hardly be heard in a PC even at full volume."""
+    session could hardly be heard in a PC even at full volume.
+
+    With bass_db, the gain is also held so no sound throws the speaker's
+    cone further (excursion()) than a full-scale sine under SPEAKER_HZ at
+    bass_db would. The original drive's packs stay under -15 dBFS there;
+    TeacUSB, at -1, rattled the Duo's speaker at every step from rest."""
     top = max(np.abs(v).max() for v in sounds.values())
     if limit_db:
         ceiling = top * 10 ** (-limit_db / 20)
@@ -393,6 +429,9 @@ def balance(sounds: dict[str, np.ndarray], limit_db: float = 0.0) -> tuple[dict[
                 sounds[k] = limit(v, ceiling)
         top = ceiling
     gain = PEAK / top
+    if bass_db is not None:
+        most = max(excursion(v) for v in sounds.values())
+        gain = min(gain, 10 ** (bass_db / 20) / most)
     return {k: v * gain for k, v in sounds.items()}, gain
 
 
@@ -407,6 +446,19 @@ def borrow_bump(sounds: dict[str, np.ndarray], pack: Path) -> str:
     here = np.abs(sounds["bump"]).max() / ours
     return (f"borrowed from {pack.name}: {20 * np.log10(there):+.1f} dB against a step there, "
             f"{20 * np.log10(here):+.1f} dB here (at the peak)")
+
+
+def borrow_doors(sounds: dict[str, np.ndarray], pack: Path) -> str:
+    """The other pack's insert and eject (a USB floppy's are a slot's, not a
+    drive's: nothing to record), each at its level against that pack's step,
+    as the bump, and cut to DOOR_S so they fit the pool."""
+    step = np.abs(read_wav(pack / "step.wav")).max()
+    ours = max(np.abs(sounds[k]).max() for k in ("step_in", "step_out"))
+    for name in ("insert", "eject"):
+        x = read_wav(pack / f"{name}.wav")[: int(DOOR_S * RATE)]
+        there = np.abs(x).max() / step
+        sounds[name] = fade(x * min(ours * there, PEAK) / np.abs(x).max(), 0, 30)
+    return f"borrowed from {pack.name}, at its level against a step there, cut to {DOOR_S} s"
 
 
 def rms(x: np.ndarray) -> float:
@@ -439,17 +491,24 @@ def write_wav(path: Path, y: np.ndarray) -> None:
 
 
 def make_pack(run_dir: Path, out: Path, borrow: Path | None,
-              grind: Path | None = None, limit_db: float = 0.0) -> tuple[dict[str, np.ndarray], dict]:
+              grind: Path | None = None, limit_db: float = 0.0,
+              highpass_hz: float = 0.0, bass_db: float | None = None) -> tuple[dict[str, np.ndarray], dict]:
     run = load_run(run_dir)
     period, each = step_period(run)
     head, head_notes = cut_head(run, period)
     motor, motor_notes = cut_motor(run)
-    sounds, gain = balance(head | motor, limit_db)
+    sounds = head | motor
+    if highpass_hz:
+        sounds = highpass(sounds, highpass_hz)
+    sounds, gain = balance(sounds, limit_db, bass_db)
     notes = {"run": run_dir.name, "step_ms": round(float(period) * 1000, 3),
              "step_ms_range": [round(float(min(each)) * 1000, 2), round(float(max(each)) * 1000, 2)],
-             "gain_db": round(float(20 * np.log10(gain)), 1), "limit_db": limit_db, "cuts": head_notes | motor_notes}
+             "gain_db": round(float(20 * np.log10(gain)), 1), "limit_db": limit_db,
+             "highpass_hz": highpass_hz, "bass_db": bass_db, "cuts": head_notes | motor_notes}
     if borrow:
         notes["cuts"]["bump"] = borrow_bump(sounds, borrow)
+        if (borrow / "insert.wav").exists() and (borrow / "eject.wav").exists():
+            notes["cuts"]["insert"] = notes["cuts"]["eject"] = borrow_doors(sounds, borrow)
     if grind:
         notes["cuts"]["grind"] = borrow_grind(sounds, grind)
     fit(sounds)
@@ -477,15 +536,20 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("run", type=Path, help="a run folder from record_usb_floppy.py")
     ap.add_argument("--name", default="UsbFloppy", help="the pack's folder under samples/")
-    ap.add_argument("--borrow", help="a pack under samples/ to take the bump from")
+    ap.add_argument("--borrow", help="a pack under samples/ to take the bump, insert and eject from")
     ap.add_argument("--grind", help="a pack under samples/ to take the grind from")
     ap.add_argument("--limit", type=float, default=0.0, metavar="DB",
                     help="hold the thumps' peaks this far down and make the whole pack that much louder")
+    ap.add_argument("--highpass", type=float, default=0.0, metavar="HZ",
+                    help="take out what's under this (the speaker can't play it, and rattles); before --limit")
+    ap.add_argument("--bass", type=float, metavar="DB",
+                    help="hold the speaker's cone under this (dBFS under 350 Hz) so it doesn't rattle; -15 as the original drive's packs")
     ap.add_argument("--audition", type=Path, help="also write each sound in turn, to listen to")
     args = ap.parse_args()
     out = REPO / "samples" / args.name
     sounds, notes = make_pack(args.run, out, REPO / "samples" / args.borrow if args.borrow else None,
-                              REPO / "samples" / args.grind if args.grind else None, args.limit)
+                              REPO / "samples" / args.grind if args.grind else None, args.limit,
+                              args.highpass, args.bass)
     for name in NAMES:
         if name in sounds:
             v = sounds[name]

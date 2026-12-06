@@ -120,14 +120,16 @@ def test_step_period_and_revolution(made):
 
 def test_every_sound(made):
     out, sounds, _ = made
-    for name in cutter.NAMES:
-        if name in ("insert", "eject"):
-            continue
+    for name in cutter.NAMES:  # insert and eject too: borrowed
         assert (out / f"{name}.wav").exists(), name
         assert len(sounds[name]) > 0
     cuts = json.loads((out / "pack_notes.json").read_text())["cuts"]
     assert cuts["bump"].startswith("borrowed from Placeholder")
     assert cuts["grind"].startswith("borrowed from Recorded")
+    for name in ("insert", "eject"):
+        assert cuts[name].startswith("borrowed from Placeholder")
+        assert len(sounds[name]) <= cutter.DOOR_S * cutter.RATE + 1
+        assert abs(sounds[name][-1]) < 1e-3  # faded out
 
 
 def test_balance_and_pool(made):
@@ -153,6 +155,22 @@ def test_limit_makes_it_louder(run, made, tmp_path):
     assert np.abs(loud["seek_in"]).max() <= cutter.PEAK
     peaks = [np.abs(v).max() for k, v in loud.items() if k != "bump"]
     assert max(peaks) == pytest.approx(cutter.PEAK, rel=0.01) and max(peaks) <= cutter.PEAK + 1e-9
+
+
+def test_bass_is_held_for_the_speaker(run, made, tmp_path):
+    # --highpass takes out the step's 120 Hz thump, and --bass keeps what the
+    # speaker's cone sees under the ceiling; what it can play is louder for it.
+    _, plain, _ = made
+    held, notes = cutter.make_pack(run, tmp_path, REPO / "samples" / "Placeholder", None, 0, 300, -15)
+    assert notes["highpass_hz"] == 300 and notes["bass_db"] == -15
+    heads = [k for k in held if k not in ("bump", "grind", "insert", "eject")]  # cut here, not borrowed
+    assert max(cutter.excursion(held[k]) for k in heads) == pytest.approx(10 ** (-15 / 20), rel=0.01)
+    assert max(np.abs(v).max() for v in held.values()) <= cutter.PEAK + 1e-9
+    assert cutter.excursion(held["step_in"]) < cutter.excursion(plain["step_in"]) / 4  # 12 dB less
+    # A loop is filtered as a loop: no step at its seam.
+    for k in cutter.LOOPS:
+        v = held[k]
+        assert abs(v[0] - v[-1]) <= np.abs(np.diff(v)).max() + 1e-9
 
 
 def test_loops_are_whole(made):
