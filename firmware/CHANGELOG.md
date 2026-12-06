@@ -4,6 +4,11 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.11] - 2026-12-06
+
+### Fixed
+- **The drive hung at power-on with a big sample pack, its logo on the OLED:** it loaded the pack before making the drives, the pack (TeacUSB with its borrowed insert and eject, 159 KB) took nearly all the RAM dev.9's and dev.10's link buffers had left, and the drives' `new` then failed. Now the pack loads last, and never takes all the RAM: `sd_image::loadPack` leaves 12 KB (`cfg::SAMPLE_POOL_RESERVE_BYTES`) and cuts a pack short to fit what's free, saying so on the console. The link's buffers are 8 KB smaller: a FILES reply holds about 50 images, and SynthWifi asks for the rest from the next.
+
 ## [0.25.0-dev.10] - 2026-12-06
 
 ### Added

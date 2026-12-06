@@ -125,6 +125,8 @@ constexpr uint32_t BUTTON_LONG_MS = 1000;     // a long action: eject or insert
 // sized to the pack. Up to 160 KB: the stand-in pack is 152 KB; longer
 // samples are cut short.
 constexpr size_t SAMPLE_POOL_MAX_BYTES = 160 * 1024;
+// RAM the pack leaves free, for what's allocated after it (sd_image::loadPack).
+constexpr size_t SAMPLE_POOL_RESERVE_BYTES = 12 * 1024;
 
 // The WDATA capture ring: 32 KB is 88 ms of writing at 1.44 MB, the most
 // the DMA's ring wrap allows. Core 0 can fall 77 ms behind (the rest is the

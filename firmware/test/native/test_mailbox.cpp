@@ -474,9 +474,14 @@ TEST(test_link_sends_every_file) {
     d.images.clear();
     for (int i = 0; i < 70; ++i) d.images.push_back("GAMEDISK" + std::to_string(i) + ".IMG");
     duo::Link link(d);
+    // As many as fit, whole (about 50); SynthWifi asks again from the next.
     std::string r = linkSay(link, line("FDQ,1,FILES"));
-    CHECK(r.size() > mailbox::REPLY_TEXT_MAX);  // more than five sectors hold
-    CHECK(contains(r, crlf("FDF,1,69,70,GAMEDISK69.IMG,1440,I")));
+    size_t lines = 0;
+    for (size_t at = 0; (at = r.find("$FDF,1,", at)) != std::string::npos; ++at) ++lines;
+    CHECK(lines > 40);
+    CHECK(r.size() >= 2 && r.compare(r.size() - 2, 2, "\r\n") == 0);
+    std::string rest = linkSay(link, line(("FDQ,1,FILES," + std::to_string(lines)).c_str()));
+    CHECK(contains(rest, crlf("FDF,1,69,70,GAMEDISK69.IMG,1440,I")));
 }
 
 TEST(test_link_ignores_what_isnt_a_sentence) {

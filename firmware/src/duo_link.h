@@ -34,10 +34,10 @@ namespace duo {
 class Link {
 public:
     static constexpr uint32_t LINE_MAX = 160;
-    static constexpr uint32_t REPLY_MAX = 8192;
+    static constexpr uint32_t REPLY_MAX = 4096;  // a reply of 2 KB: FILES's 50 images or so; SynthWifi asks for the rest
     static constexpr uint32_t WATCH_MS = 250;
-    static constexpr size_t VALUES_MAX = 32;
-    static constexpr size_t VALUE_LEN = 80;
+    static constexpr size_t VALUES_MAX = 24;  // STATUS has 18 with two drives
+    static constexpr size_t VALUE_LEN = 64;
 
     explicit Link(Duo& duo) : duo_(duo) {}
 
@@ -86,8 +86,8 @@ private:
     char seen_[VALUES_MAX][VALUE_LEN] = {};
     size_t seen_count_ = 0;
     char now_[VALUES_MAX][VALUE_LEN] = {};
-    char scratch_[2048] = {};
-    char settings_[1024] = {};
+    char scratch_[1024] = {};
+    char settings_[512] = {};
     uint32_t settings_len_ = 0;
 };
 

@@ -702,13 +702,6 @@ static void chooseDisks() {
             g_drive_count = 1;
         }
     }
-    if (card) {
-        const PackList& packs = sd_image::packs();
-        if (packs.count()) {
-            size_t pack = packs.find(g_settings.pack);
-            loadPack(pack < packs.count() ? pack : 0);
-        }
-    }
     g_interface = bus.interface;
     g_pin2_chng = bus.pin2_chng;
     g_running = g_settings;
@@ -720,6 +713,15 @@ static void chooseDisks() {
         // SynthMinder's mailbox: a PC's (mailbox.h).
         g_drive_config[i].mailbox_cylinder = bus.interface == bus::Interface::IbmPc ? mailbox::CYLINDER : 0;
         chooseDisk(i);
+    }
+    // The sample pack last: it takes what RAM the drives leave (loadPack),
+    // never what they need.
+    if (card) {
+        const PackList& packs = sd_image::packs();
+        if (packs.count()) {
+            size_t pack = packs.find(g_settings.pack);
+            loadPack(pack < packs.count() ? pack : 0);
+        }
     }
     static CaptureStream stream(g_capture_ring, cfg::CAPTURE_RING_BYTES, *g_drv[0].writer);
     for (unsigned i = 1; i < g_drive_count; ++i) stream.setWriter(uint8_t(i), *g_drv[i].writer);

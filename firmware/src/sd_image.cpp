@@ -219,6 +219,17 @@ bool loadPack(synth::Pack& pack, size_t index, size_t max_bytes) {
     std::free(s_pool);  // the last pack's samples
     s_pool = nullptr;
     pack = synth::Pack{};
+    // Never all the RAM: what's allocated after (a swap's, the bench's) must
+    // still find some. A pack too big for what's left is cut short, as one
+    // over max_bytes is. (0.25.0-dev.10 loaded a 159 KB pack before the
+    // drives were made, and the drives' `new` then failed at power-on.)
+    size_t free_heap = size_t(rp2040.getFreeHeap());
+    size_t room = free_heap > cfg::SAMPLE_POOL_RESERVE_BYTES ? free_heap - cfg::SAMPLE_POOL_RESERVE_BYTES : 0;
+    if (room < max_bytes) {
+        Serial.printf("# sample pack: %u KB of RAM free, so at most %u KB of samples\n", unsigned(free_heap / 1024),
+                      unsigned(room / 1024));
+        max_bytes = room;
+    }
     if (index >= s_packs.count()) return false;
     const char* best = s_packs.name(index);
 
