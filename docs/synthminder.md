@@ -80,6 +80,8 @@ STATUS's keys: `firmware`, `drives` (`A`, `AB`), `mailbox` (the drive the reques
 
 A request that isn't a sentence, or not version 1: `$FDK,1,REQUEST,ERR,invalid`. One the drive doesn't know: `$FDK,1,<its first word>,ERR,unknown`. Values never contain `,`, `*` or `$`: they become `_`.
 
+**On the drive, as from its own controls:** a change from SynthWifi or SynthMinder shows on the OLED as the panel's own would: VOL opens the volume overlay, INSERT the swap screen (for the drive it swaps), PACK the sounds screen as the pack loads (`ui::Model::remoteVolume`, `remoteSwap`, `remotePack`). Not over the logo, nor over a list someone has open on the panel. An insert or eject sounds as one from the panel does, with the pack's `insert` and `eject` (TeacUSB has neither: a USB drive has no eject mechanism to record).
+
 **Swapping the drive the request came through:** the reply must still be read from it, so the swap waits until the head leaves cylinder 82 (SynthMinder seeks back to cylinder 0 after a change), or 1.5 s. Then the drive ejects and inserts as usual, and DOS sees the disk change.
 
 ## SynthWifi's link: the same sentences on a UART
@@ -90,6 +92,7 @@ A request that isn't a sentence, or not version 1: `$FDK,1,REQUEST,ERR,invalid`.
 - **A line** is a request ending in LF (a CR before it ignored), up to 160 characters. One that isn't a sentence with the right checksum is ignored, with no reply (`s`: the second number of `link=`).
 - **The reply** is the mailbox's, each sentence ending in CR LF, sent back to back. No sector limit: FILES sends every image (up to 4 KB of reply).
 - **STATUS's `mailbox`** is `link`, and an INSERT or EJECT starts at once: the request came through no drive, so there's no reply to wait for the PC to read.
+- **Changes, announced (from 0.25.0-dev.10):** once SynthWifi has sent a request, every 250 ms the drive compares STATUS's values with the last and sends each that changed, unasked: `$FDE,1,<key>,<value>` (`-` for a key that went, such as `a_format` at an eject), and `$FDE,1,settings,changed` when SETTINGS's reply changes. So the pages follow the encoder, the panel and the PC as they happen. Never inside a reply: they wait until it has gone, and a request waits for them (`Link::watch`; `s`: the third number of `link=`).
 - **Core 0 never waits on it:** each pass of the main loop takes what arrived and tops up the UART's FIFO, so a long reply goes out over many passes, with the audio serviced between.
 
 ## To settle on a PC

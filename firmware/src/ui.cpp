@@ -121,6 +121,33 @@ void Model::input(Input in, const Status& s, uint32_t now_ms) {
     }
 }
 
+// The logo or a list is up: leave it be.
+static bool busy(Screen s) {
+    return s == Screen::Splash || s == Screen::Disks || s == Screen::Packs || s == Screen::Swap;
+}
+
+void Model::remoteVolume(int percent, uint32_t now_ms) {
+    setVolume(percent);
+    if (busy(screen_)) return;
+    screen_ = Screen::Volume;
+    last_input_ms_ = now_ms;
+}
+
+void Model::remoteSwap(uint8_t drive, uint32_t now_ms) {
+    if (screen_ == Screen::Splash) return;
+    drive_ = drive;
+    swap_pending_ = false;  // the firmware has started it already
+    screen_ = Screen::Swap;
+    saw_swap_ = false;
+    last_input_ms_ = now_ms;
+}
+
+void Model::remotePack(uint32_t now_ms) {
+    if (busy(screen_)) return;
+    screen_ = Screen::Sounds;  // shows it loading, then the new pack, as the pack list does
+    last_input_ms_ = now_ms;
+}
+
 void Model::tick(const Status& s, uint32_t now_ms) {
     uint32_t idle = now_ms - last_input_ms_;
     if (screen_ == Screen::Splash && now_ms - splash_ms_ >= SPLASH_MS) screen_ = Screen::Home;

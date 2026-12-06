@@ -1269,6 +1269,7 @@ public:
         if (busy(drive)) return "busy";
         if (drive == asked_on) return wait(drive, false, image);
         startSwap(drive, image);
+        panel::model().remoteSwap(uint8_t(drive), millis());  // the swap screen, as from the panel's list
         return nullptr;
     }
     const char* eject(unsigned drive, unsigned asked_on) override {
@@ -1280,10 +1281,12 @@ public:
     }
     const char* setPack(size_t index) override {
         g_pack_request = int(index);  // servicePack loads it once the drive is idle
+        panel::model().remotePack(millis());
         return nullptr;
     }
     const char* setVolume(int volume) override {
-        panel::model().setVolume(volume);  // servicePanel gives the mixer it; serviceSettings saves it
+        // The overlay, as a turn shows; servicePanel gives the mixer it, serviceSettings saves it.
+        panel::model().remoteVolume(volume, millis());
         return nullptr;
     }
     const char* set(const char* key, const char* value) override {
@@ -1344,6 +1347,12 @@ static void serviceLink() {
     uint32_t k = 0;
     while (k < n && k < 32 && LinkUart.availableForWrite()) LinkUart.write(uint8_t(p[k++]));
     if (k) g_link.sent(k);
+    // What changed (the encoder, the panel, the PC), for SynthWifi's pages.
+    static uint32_t watched_ms = 0;
+    if (millis() - watched_ms >= duo::Link::WATCH_MS) {
+        watched_ms = millis();
+        g_link.watch();
+    }
 }
 
 static void serviceMailbox() {
@@ -1352,10 +1361,12 @@ static void serviceMailbox() {
         bool left = g_shared[w.drive].cylinder.load() != mailbox::CYLINDER;
         if (left || millis() - w.asked_ms > MAILBOX_SWAP_WAIT_MS) {
             w.waiting = false;
-            if (w.eject)
+            if (w.eject) {
                 g_shared[w.drive].disk_request.store(-1);
-            else
+            } else {
                 startSwap(w.drive, w.image);
+                panel::model().remoteSwap(uint8_t(w.drive), millis());
+            }
         }
     }
     if (g_mailbox_settings_due && driveIdle()) {
@@ -1439,8 +1450,9 @@ static void printStats() {
         Serial.printf(" mailbox%u=%s:%lu/%lu/%lu", i, mb.active() ? "on" : "off", (unsigned long)mb.exchanges(),
                       (unsigned long)mb.repeats(), (unsigned long)mb.rejected());
     }
-    // SynthWifi's link: requests answered, lines that weren't one.
-    Serial.printf(" link=%lu/%lu", (unsigned long)g_link.requests(), (unsigned long)g_link.ignored());
+    // SynthWifi's link: requests answered, lines that weren't one, changes announced.
+    Serial.printf(" link=%lu/%lu/%lu", (unsigned long)g_link.requests(), (unsigned long)g_link.ignored(),
+                  (unsigned long)g_link.events());
     Serial.printf(" decode_kbps=%lu decode_bytes=%llu finish_us_max=%lu burst_gap_us_max=%lu",
                   (unsigned long)(g_decode_us_sum ? g_decode_bytes * 1000 / g_decode_us_sum : 0),
                   (unsigned long long)g_decode_bytes, (unsigned long)g_finish_us_max,

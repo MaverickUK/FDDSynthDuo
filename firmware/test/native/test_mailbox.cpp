@@ -494,6 +494,51 @@ TEST(test_link_ignores_what_isnt_a_sentence) {
     CHECK_EQ(d.vol, 10);
 }
 
+TEST(test_link_announces_changes) {
+    FakeDuo d;
+    d.two = true;
+    duo::Link link(d);
+    link.watch();
+    CHECK_STR(linkSay(link, ""), "");  // silent until SynthWifi has spoken
+    linkSay(link, line("FDQ,1,STATUS"));
+    link.watch();  // what it saw: nothing to say yet
+    CHECK_STR(linkSay(link, ""), "");
+    link.watch();
+    CHECK_STR(linkSay(link, ""), "");  // nothing changed
+    // The encoder turns the volume; a disk goes into B.
+    d.vol = 40;
+    d.disk[1] = 2;
+    link.watch();
+    std::string r = linkSay(link, "");
+    CHECK(contains(r, crlf("FDE,1,volume,40")));
+    CHECK(contains(r, crlf("FDE,1,b_disk,DISK3.IMG")));
+    CHECK(contains(r, crlf("FDE,1,b_format,1440 KB MFM 300 rpm")));
+    CHECK(!contains(r, "a_disk"));  // only what changed
+    CHECK(!contains(r, "settings"));
+    // Out again: its other keys go.
+    d.disk[1] = -1;
+    link.watch();
+    r = linkSay(link, "");
+    CHECK(contains(r, crlf("FDE,1,b_disk,-")));
+    CHECK(contains(r, crlf("FDE,1,b_kb,-")));
+    CHECK(contains(r, crlf("FDE,1,b_format,-")));
+    CHECK(link.events() >= 6u);
+}
+
+TEST(test_link_never_announces_inside_a_reply) {
+    FakeDuo d;
+    duo::Link link(d);
+    linkSay(link, line("FDQ,1,STATUS"));
+    link.watch();
+    for (char c : line("FDQ,1,PACKS")) link.take(c);  // a reply on its way out
+    d.vol = 10;
+    link.watch();  // waits
+    std::string r = linkSay(link, "");
+    CHECK_STR(r, crlf("FDP,1,0,2,Recorded") + crlf("FDP,1,1,2,Placeholder"));
+    link.watch();
+    CHECK_STR(linkSay(link, ""), crlf("FDE,1,volume,10"));
+}
+
 TEST(test_link_holds_a_request_while_replying) {
     FakeDuo d;
     duo::Link link(d);
@@ -527,4 +572,6 @@ void runMailboxTests() {
     RUN(test_link_sends_every_file);
     RUN(test_link_ignores_what_isnt_a_sentence);
     RUN(test_link_holds_a_request_while_replying);
+    RUN(test_link_announces_changes);
+    RUN(test_link_never_announces_inside_a_reply);
 }

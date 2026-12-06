@@ -110,6 +110,14 @@ public:
     // The volume as saved, at power-on.
     void setVolume(int percent) { volume_ = percent < 0 ? 0 : percent > 100 ? 100 : percent; }
 
+    // Changes made elsewhere (SynthWifi, SynthMinder), shown as the panel's
+    // own would be: the volume overlay, the swap, the pack loading. Not over
+    // the logo, nor over a list someone has open on the panel (the volume
+    // still changes, and a swap still shows: it takes the drive away).
+    void remoteVolume(int percent, uint32_t now_ms);
+    void remoteSwap(uint8_t drive, uint32_t now_ms);
+    void remotePack(uint32_t now_ms);
+
     // Requests for the firmware; each is handed over once.
     bool takeSwap(size_t& image) {
         uint8_t drive;

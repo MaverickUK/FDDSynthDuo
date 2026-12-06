@@ -4,6 +4,16 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.10] - 2026-12-06
+
+### Added
+- **SynthWifi's pages follow the drive live:** once SynthWifi has sent a request, the drive announces each change to STATUS's values every 250 ms, unasked: `$FDE,1,<key>,<value>` (the encoder's volume, a disk swapped from the panel or the PC, the pack, the motor, the cylinder; `-` for a key that went) and `$FDE,1,settings,changed`. Never inside a reply (`duo::Link::watch`). `s` shows `link=<requests>/<ignored>/<announced>`.
+
+### Changed
+- **A change from SynthWifi or SynthMinder shows on the OLED as the panel's own:** the volume overlay, the swap screen, the sounds screen as a pack loads (`ui::Model::remoteVolume`, `remoteSwap`, `remotePack`). Not over the logo or a list open on the panel.
+- **TeacUSB has an insert and an eject:** RealDrive's, borrowed by `make_head_pack.py --borrow` as the bump is (a USB floppy has no mechanism to record), cut to 0.45 s. To fit the 160 KB pool, its `spin` loop is 2 revolutions (was 3), `spindown` 0.45 s (was 0.8) and its unused `seek` 10 steps (was 20).
+- **TeacUSB no longer rattles the speaker, and is louder:** in a real PC's case it was hard to hear even at full volume, and on the Duo's 40 mm speaker every step from rest rattled it. Its steps' thump is a 110 Hz carriage swing at full scale that the speaker can't play. `scripts/make_head_pack.py --highpass 300 --bass -15` takes out what's under 300 Hz and holds the speaker's bass (under 350 Hz) at -15 dBFS, the original drive's packs' level: the cone's travel is 14 dB less, and everything the speaker plays is about 12 dB louder than in dev.8, in the same balance; it replaces dev.9's `--limit 9` cut, whose thumps' bass was still at full scale ([docs/recording.md](../docs/recording.md#cutting-the-pack)).
+
 ## [0.25.0-dev.9] - 2026-12-06
 
 ### Added

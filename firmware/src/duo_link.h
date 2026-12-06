@@ -12,6 +12,13 @@
 // has queued as the UART has room (pending, sent), so core 0 never waits on
 // the UART: the audio is serviced between.
 //
+// Changes, as they happen: once SynthWifi has sent a request, watch() (every
+// WATCH_MS) compares STATUS's values with the last and sends each that
+// changed, unasked, as `$FDE,1,<key>,<value>` (`-` for a key that went, such
+// as a_format at an eject), so the pages follow the encoder, the panel and
+// the PC. A change to SETTINGS sends `$FDE,1,settings,changed`. Never inside
+// a reply: they wait until it has gone, and a request waits for them.
+//
 // Differences from the mailbox: no sector limit (a FILES reply holds every
 // image that fits in REPLY_MAX), STATUS's `mailbox` is `link`, and a swap of
 // any drive starts at once: the request didn't come through a drive.
@@ -28,6 +35,9 @@ class Link {
 public:
     static constexpr uint32_t LINE_MAX = 160;
     static constexpr uint32_t REPLY_MAX = 8192;
+    static constexpr uint32_t WATCH_MS = 250;
+    static constexpr size_t VALUES_MAX = 32;
+    static constexpr size_t VALUE_LEN = 80;
 
     explicit Link(Duo& duo) : duo_(duo) {}
 
@@ -47,9 +57,19 @@ public:
 
     uint32_t requests() const { return requests_; }
     uint32_t ignored() const { return ignored_; }
+    uint32_t events() const { return events_; }
+
+    // Sends what changed since the last call (see the top). Does nothing
+    // until a request has come, or while a reply is going out.
+    void watch();
 
 private:
     void answerLine(const char* line, uint32_t n);
+    // Sentences, each ending in LF, onto what's to send, each LF made CR LF.
+    void queue(const char* text, uint32_t n);
+    // `<key>,<value>` of each `$FDV,1,` line in `text`; returns how many.
+    static size_t values(const char* text, uint32_t n, char (*out)[VALUE_LEN]);
+    void event(const char* key_value);
 
     Duo& duo_;
     char line_[LINE_MAX + 1] = {};
@@ -60,7 +80,15 @@ private:
     uint32_t waiting_len_ = 0;
     char out_[REPLY_MAX];
     uint32_t len_ = 0, at_ = 0;
-    uint32_t requests_ = 0, ignored_ = 0;
+    uint32_t requests_ = 0, ignored_ = 0, events_ = 0;
+    // What watch() last saw: STATUS's values, and SETTINGS's reply.
+    bool watching_ = false;
+    char seen_[VALUES_MAX][VALUE_LEN] = {};
+    size_t seen_count_ = 0;
+    char now_[VALUES_MAX][VALUE_LEN] = {};
+    char scratch_[2048] = {};
+    char settings_[1024] = {};
+    uint32_t settings_len_ = 0;
 };
 
 }  // namespace duo

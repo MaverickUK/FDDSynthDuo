@@ -725,8 +725,51 @@ TEST(test_ssd1306_init) {
 
 }  // namespace
 
+TEST(test_ui_remote_changes_show_as_the_panels) {
+    Card k;
+    ui::Model m;
+    // The volume, from SynthWifi: the overlay, for as long as a turn's.
+    m.remoteVolume(40, 1000);
+    CHECK_EQ(m.volume(), 40);
+    CHECK(m.screen() == ui::Screen::Volume);
+    m.tick(k.s, 1000 + ui::Model::OVERLAY_MS);
+    CHECK(m.screen() == ui::Screen::Home);
+    // A swap of B: its swap screen, then back home, on B.
+    k.s.drives = 2;
+    m.remoteSwap(1, 2000);
+    CHECK(m.screen() == ui::Screen::Swap);
+    CHECK_EQ(m.drive(), 1);
+    size_t to;
+    CHECK(!m.takeSwap(to));  // the firmware started it: nothing to hand over
+    k.s.swapping = true;
+    m.tick(k.s, 2100);
+    k.s.swapping = false;
+    m.tick(k.s, 2700);
+    CHECK(m.screen() == ui::Screen::Home);
+    // A pack: the sounds screen, showing it load.
+    m.remotePack(3000);
+    CHECK(m.screen() == ui::Screen::Sounds);
+}
+
+TEST(test_ui_remote_changes_leave_an_open_list) {
+    Card k;
+    ui::Model m;
+    m.input(ui::Input::Press, k.s, 0);
+    CHECK(m.screen() == ui::Screen::Disks);
+    m.remoteVolume(30, 10);
+    CHECK_EQ(m.volume(), 30);  // changed, but the list stays up
+    CHECK(m.screen() == ui::Screen::Disks);
+    m.remotePack(20);
+    CHECK(m.screen() == ui::Screen::Disks);
+    m.showSplash(30);
+    m.remoteSwap(0, 40);
+    CHECK(m.screen() == ui::Screen::Splash);
+}
+
 void runUiTests() {
     RUN(test_screen_home);
+    RUN(test_ui_remote_changes_show_as_the_panels);
+    RUN(test_ui_remote_changes_leave_an_open_list);
     RUN(test_screen_home_animation);
     RUN(test_screen_per_disk_frames);
     RUN(test_screen_disks);
