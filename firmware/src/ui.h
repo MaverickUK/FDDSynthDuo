@@ -49,14 +49,19 @@ struct Status {
     const PackList* packs = nullptr;    // the packs on the card
     size_t pack_index = 0;              // which one is loaded
     bool pack_loading = false;          // a change waiting for the drive to be idle
-    uint8_t sounds_loaded = 0;          // bit n: sound n of SOUND_NAMES
+    uint16_t sounds_loaded = 0;         // bit n: sound n of synth::Pack::NAMES (SOUND_NAMES, then the directions)
     unsigned rate = 0;
     unsigned pack_kb = 0;
     // Stats
     uint32_t loads = 0, written = 0, bad_crc = 0, overruns = 0, underruns = 0;
 };
 
+// The Sounds screen's names: synth::Pack::NAMES's first eight. A pack's
+// sounds for each direction (bits 8-13: step_in, step_out, seek_in,
+// seek_out, stop_in, stop_out) show as a + after step and seek.
 constexpr const char* SOUND_NAMES[8] = {"spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject"};
+constexpr uint16_t STEP_DIRECTIONS = 0x0300;  // step_in and step_out
+constexpr uint16_t SEEK_DIRECTIONS = 0x0C00;  // seek_in and seek_out
 
 // The head's cylinder over the last few seconds, for the head trace screen:
 // one sample per column, newest on the right.

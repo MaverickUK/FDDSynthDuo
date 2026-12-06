@@ -36,24 +36,33 @@ void Mixer::event(const activity::Event& e) {
             play(pack_.spindown);
             return;
         case Sound::Step:
-            play(pack_.step);
+            play(pack_.stepFor(e.inwards));
             return;
         case Sound::SeekStart: {
             if (seeking_ >= 0) return;
             for (size_t i = 0; i < SEEK_LOOPS; ++i) {
                 if (!seeks_[i].on) {
-                    seeks_[i] = Loop{true, pos_, UINT32_MAX};
+                    seeks_[i] = Loop{true, pos_, UINT32_MAX, &pack_.seekFor(e.inwards), e.inwards};
                     seeking_ = int(i);
                     return;
                 }
             }
             return;  // all four still sounding their tails: this seek stays silent
         }
-        case Sound::SeekEnd:
+        case Sound::SeekEnd: {
             if (seeking_ < 0) return;
-            seeks_[seeking_].stop = pos_ + pack_.step.length;
+            Loop& l = seeks_[seeking_];
             seeking_ = -1;
+            const Sample& stop = pack_.stopFor(l.inwards);
+            if (stop.length) {
+                // The head lands: the travel stops and the landing plays.
+                l.stop = pos_;
+                play(stop);
+            } else {
+                l.stop = pos_ + pack_.stepFor(l.inwards).length;  // the last click's tail
+            }
             return;
+        }
         case Sound::Bump:
             play(pack_.bump);
             return;
@@ -109,7 +118,7 @@ void Mixer::render(int16_t* out, size_t frames) {
         }
         for (Loop& l : seeks_) {
             if (!l.on) continue;
-            addLoop(mix, n, pos_, l.start, l.stop, pack_.seek);
+            addLoop(mix, n, pos_, l.start, l.stop, *l.sample);
             if (pos_ + n >= l.stop) l.on = false;
         }
 

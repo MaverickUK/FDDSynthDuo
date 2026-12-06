@@ -191,12 +191,82 @@ TEST(test_synth_volume_glides) {
     CHECK_EQ(m.gain(), 0u);
 }
 
+// A pack with its own head sounds each way: each a constant, so the output
+// says which is playing.
+struct DirectionPack : ToyPack {
+    std::vector<int16_t> step_in = std::vector<int16_t>(50, 1), step_out = std::vector<int16_t>(50, 2);
+    std::vector<int16_t> seek_in = std::vector<int16_t>(10, 3), seek_out = std::vector<int16_t>(10, 4);
+    std::vector<int16_t> stop_in = std::vector<int16_t>(30, 5), stop_out = std::vector<int16_t>(30, 6);
+    DirectionPack() {
+        auto s = [](std::vector<int16_t>& v) { return synth::Sample{v.data(), uint32_t(v.size())}; };
+        pack.step_in = s(step_in), pack.step_out = s(step_out);
+        pack.seek_in = s(seek_in), pack.seek_out = s(seek_out);
+        pack.stop_in = s(stop_in), pack.stop_out = s(stop_out);
+    }
+};
+
+static activity::Event dir(activity::Sound s, bool inwards) { return activity::Event{0, s, inwards, 0, 0}; }
+
+TEST(test_synth_steps_by_direction) {
+    DirectionPack t;
+    synth::Mixer m(t.pack);
+    std::vector<int16_t> out(60);
+    m.event(dir(activity::Sound::Step, true));
+    m.render(out.data(), out.size());
+    CHECK_EQ(out[0], 1);
+    CHECK_EQ(out[49], 1);
+    CHECK_EQ(out[50], 0);
+    m.event(dir(activity::Sound::Step, false));
+    m.render(out.data(), out.size());
+    CHECK_EQ(out[0], 2);
+    // A pack with one direction only: the other plays the shared step.
+    t.pack.step_out = synth::Sample{};
+    m.event(dir(activity::Sound::Step, false));
+    m.render(out.data(), out.size());
+    CHECK_EQ(out[0], 100);
+}
+
+TEST(test_synth_seek_lands_with_its_stop) {
+    DirectionPack t;
+    synth::Mixer m(t.pack);
+    std::vector<int16_t> out(40);
+    m.event(dir(activity::Sound::SeekStart, false));
+    m.render(out.data(), 20);
+    CHECK_EQ(out[0], 4);   // seek_out's loop
+    CHECK_EQ(out[19], 4);
+    m.event(dir(activity::Sound::SeekEnd, true));  // SEEK_END's direction doesn't matter: the seek's does
+    m.render(out.data(), out.size());
+    CHECK_EQ(out[0], 6);   // stop_out, and the loop stopped at once
+    CHECK_EQ(out[29], 6);
+    CHECK_EQ(out[30], 0);
+}
+
+TEST(test_synth_seek_without_a_stop_rings_on) {
+    // No stop sounds: the loop runs one step-sample past the end, as before.
+    DirectionPack t;
+    t.pack.stop_in = t.pack.stop_out = synth::Sample{};
+    synth::Mixer m(t.pack);
+    std::vector<int16_t> out(60);
+    m.event(dir(activity::Sound::SeekStart, true));
+    m.render(out.data(), 5);
+    m.event(dir(activity::Sound::SeekEnd, true));
+    m.render(out.data(), out.size());
+    CHECK_EQ(out[0], 3);   // seek_in
+    CHECK_EQ(out[49], 3);  // for step_in's 50 samples more
+    CHECK_EQ(out[50], 0);
+}
+
 TEST(test_synth_pack_info) {
     ToyPack t;
     CHECK_EQ(t.pack.loadedMask(), 0xFF);
     t.pack.insert = synth::Sample{};
     CHECK_EQ(t.pack.loadedMask(), 0xBF);  // bit 6: insert, as ui::SOUND_NAMES
     CHECK_EQ(t.pack.bytes(), uint32_t(2 * (5 * 100 + 2 * 10)));
+    DirectionPack d;
+    CHECK_EQ(d.pack.loadedMask(), 0x3FFF);  // all fourteen, as synth::Pack::NAMES
+    CHECK_STR(synth::Pack::NAMES[12], "stop_in");
+    CHECK(d.pack.slot(12) == &d.pack.stop_in);
+    CHECK(d.pack.slot(14) == nullptr);
 }
 
 }  // namespace
@@ -211,5 +281,8 @@ void runSynthTests() {
     RUN(test_synth_reset_for_a_new_pack);
     RUN(test_synth_volume_unity_is_the_mix);
     RUN(test_synth_volume_glides);
+    RUN(test_synth_steps_by_direction);
+    RUN(test_synth_seek_lands_with_its_stop);
+    RUN(test_synth_seek_without_a_stop_rings_on);
     RUN(test_synth_pack_info);
 }

@@ -223,14 +223,12 @@ bool loadPack(synth::Pack& pack, size_t index, size_t max_bytes) {
     const char* best = s_packs.name(index);
 
     struct Sound {
-        const char* file;
-        synth::Sample* slot;
+        const char* file = nullptr;
+        synth::Sample* slot = nullptr;
         uint32_t offset = 0;  // of the samples in the file
         size_t count = 0;     // samples to load (0: missing or unplayable)
-    } sounds[] = {
-        {"spinup", &pack.spinup}, {"spin", &pack.spin}, {"spindown", &pack.spindown}, {"step", &pack.step},
-        {"seek", &pack.seek},     {"bump", &pack.bump}, {"insert", &pack.insert},     {"eject", &pack.eject},
-    };
+    } sounds[synth::Pack::SOUNDS];
+    for (int i = 0; i < synth::Pack::SOUNDS; ++i) sounds[i] = Sound{synth::Pack::NAMES[i], pack.slot(i)};
     auto path = [&](const Sound& s, char* out, size_t len) { std::snprintf(out, len, "/samples/%s/%s.wav", best, s.file); };
 
     // First pass: the headers, so the pool can be sized to the pack.

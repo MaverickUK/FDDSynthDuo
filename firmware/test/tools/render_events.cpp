@@ -12,6 +12,11 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "activity.h"
 #include "synth.h"
 #include "wav.h"
@@ -68,14 +73,11 @@ int main(int argc, char** argv) {
         return 2;
     }
     std::string dir = argv[1];
-    const char* names[] = {"spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject"};
-    Loaded loaded[8];
+    Loaded loaded[synth::Pack::SOUNDS];
     synth::Pack pack;
-    synth::Sample* slots[] = {&pack.spinup, &pack.spin, &pack.spindown, &pack.step,
-                              &pack.seek,   &pack.bump, &pack.insert,   &pack.eject};
-    for (int i = 0; i < 8; ++i) {
-        if (!load(dir + "/" + names[i] + ".wav", loaded[i])) continue;
-        *slots[i] = synth::Sample{loaded[i].samples.data(), uint32_t(loaded[i].samples.size())};
+    for (int i = 0; i < synth::Pack::SOUNDS; ++i) {
+        if (!load(dir + "/" + synth::Pack::NAMES[i] + ".wav", loaded[i])) continue;
+        *pack.slot(i) = synth::Sample{loaded[i].samples.data(), uint32_t(loaded[i].samples.size())};
         pack.rate = loaded[i].rate;
     }
     if (!pack.complete()) {
@@ -103,6 +105,9 @@ int main(int argc, char** argv) {
         mixer.event(e);
     }
     mixer.render(&out[mixer.position()], total - mixer.position());
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);  // raw samples: no newline translation
+#endif
     std::fwrite(out.data(), 2, out.size(), stdout);
     std::fprintf(stderr, "samples=%zu stolen=%u\n", out.size(), mixer.voicesStolen());
     return 0;

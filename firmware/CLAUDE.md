@@ -55,7 +55,7 @@ The owner is an experienced software architect (C#/.NET, TypeScript, Python) who
 - **On the rig:** `scripts/rig.sh -m sliceN` runs the unit tests, builds, flashes and runs the rig tests.
   - Evidence goes to `host/runs/` (git-ignored); reference traces live in `host/reference/`.
   - `host/rig.env` (git-ignored, from `rig.env.example`) sets the host's drive letter (A for the Feather) and its port.
-- **Host OS:** the dev machine is macOS.
+- **Host OS:** the dev machine is macOS. The USB floppy recording (`scripts/record_usb_floppy.py`) runs on Windows. There the native tests build with MinGW's `g++` and `mingw32-make` but without sanitizers (`SANITIZE=none` and `TEST_FLAGS` without `-fsanitize`), the tools get an `.exe` suffix, and the Greaseweazle tools don't install, so the tests that need them can't run.
 
 ## Drive model
 
@@ -149,8 +149,10 @@ Keep its BIOS and controller timings faithful. It's the stand-in for slice 6's r
 `src/activity.*` (rationale: `docs/activity.md`). Core 1's `DriveObserver` diffs the drive model after each sample (motor, disk, and the `StepEvent`) into `DriveEvent`s on `g_drive_events`. Core 0's `Tracker` turns them into `ACT` lines.
 - The motor is heard once its line has held for `MOTOR_HOLD_US` (1 ms): the Feather pulses it for microseconds at the start of every command (`VirtualAdafruitFloppy::commandStart`). The observer needs calling while time passes (core 1 does; the virtual hosts do with `sample_every_us`).
 - A step against a stop is a `BUMP`, never a click, and ends a seek.
-- A seek is two or more same-direction steps within `seek_gap_us` (20 ms). Its first step has already clicked, and `SEEK_END`'s count includes it.
-- Three packs: `samples/Placeholder` (synthesised, `scripts/make_placeholder_samples.py`), `samples/Recorded` (cut from a real drive's recording, `scripts/make_recorded_pack.py`, which notes where each cut comes from) and `samples/RealDrive` (our own drive: `scripts/make_drive_pack.py` from a Feather session, its seek by `scripts/cut_seek.py` from a PC's; [docs/recording.md](../docs/recording.md)). `test_synth.py` compares the mixer with the player on the first two. Rebuild a pack with its script rather than editing the WAVs.
+- A seek is two or more same-direction steps within `seek_gap_us` (20 ms). Its first step has already clicked, and `SEEK_END`'s count includes it. It ends after three of its own step periods with no step (`endGapUs`, 6-20 ms): the head has stopped, and its landing should sound then. A step after that clicks, as a new run.
+- **Pack sounds** are `synth::Pack::NAMES`: the six required, `insert`/`eject`, and the head's sounds for each direction (`step_in`/`_out`, `seek_in`/`_out`, `stop_in`/`_out`), all optional with fallbacks (`stepFor`, `seekFor`, `stopFor`). Load and list them through `NAMES` and `slot(i)`, never a list of your own (`sd_image::loadPack`, `render_events`, `showreel` do).
+- Four packs: `samples/Placeholder` (synthesised, `scripts/make_placeholder_samples.py`), `samples/Recorded` (cut from a real drive's recording, `scripts/make_recorded_pack.py`, which notes where each cut comes from), `samples/RealDrive` (our own drive: `scripts/make_drive_pack.py` from a Feather session, its seek by `scripts/cut_seek.py` from a PC's) and `samples/TeacUSB` (a USB floppy with every direction sound: `scripts/record_usb_floppy.py` on Windows, `scripts/make_head_pack.py`; `pack_notes.json` says where each cut comes from). [docs/recording.md](../docs/recording.md) has each method. `test_synth.py` compares the mixer with the player on Placeholder, Recorded and TeacUSB. Rebuild a pack with its script rather than editing the WAVs.
+- **Any new way of recording or cutting a pack goes into a script here and a section of docs/recording.md,** with what each sound is and how the synth plays it in docs/activity.md, so the next pack can be made the same way. `scripts/head_ab.py` is the listening check: the real drive beside the synth, motor levelled.
 - `host/fddproto/player.py` turns `ACT` lines into a WAV with a sample pack. It's the spec for the firmware's mixer (`src/synth.*`): `host/tests/test_synth.py` requires the two to match sample for sample (integer mix, saturating). Change both together, and `docs/activity.md` with them.
 - **Audio runs on core 0** (`audio.h`): I2S on GPIO 26–28 (below 32, so its PIO shares the GPIO 0–31 window with RDATA/WDATA), begun on core 0 so its DMA interrupt never touches core 1. `audio::service()` runs between core 0's slower steps; the queue (`AUDIO_BUFFERS` x `AUDIO_BLOCK_FRAMES`) must outlast the longest one.
 - Tests drive it through the virtual hosts (`test/native/virtual_hosts.h`); drain the tracker as core 0 does, or its 32-event queue drops the oldest.
@@ -190,6 +192,7 @@ Console:
 - `1` / `2`: which drive `i`, `[`, `]` and `d` act on, with two drives (drive build);
 - `,` `.` `<` `>`: the panel's action button, an encoder press, a turn down or up (`panel::inject`; prints `# panel <screen> volume=<n>`; drive build);
 - `k`: load the next sample pack, once the drive is idle (drive build);
+- `v` then moves and Enter: a sound test with no host (`src/sound_test.*`: `m1`/`m0` the motor, `w<ms>`, `c<cyl>`, `i<n>/<us>`, `o<n>/<us>`); the moves go to the tracker as drive events, so the board's own seek timing and mixer play them, and only the sound moves. Prints `# sound test done`. `scripts/sound_test.py` plays sets of them (drive build);
 - `i`: the image being served (drive build);
 - `[` / `]`: swap to the previous or next image on the card (drive build);
 - `j` then a name and Enter: swap straight to that image (`robocod` or `ROBOCOD.ADF`, any case; `ImageList::match`); `l`: list the card's images, the one in marked (drive build);

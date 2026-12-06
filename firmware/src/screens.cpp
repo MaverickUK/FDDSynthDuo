@@ -293,6 +293,9 @@ void sounds(Canvas& c, const ui::Status& s) {
         else
             frame(c, x, y, 7, 7);
         c.text(x + 10, y, ui::SOUND_NAMES[i]);
+        uint16_t both = i == 3 ? ui::STEP_DIRECTIONS : i == 4 ? ui::SEEK_DIRECTIONS : 0;
+        if (both && (s.sounds_loaded & both) == both)  // its own sound each way
+            c.text(x + 10 + Canvas::textWidth(ui::SOUND_NAMES[i]), y, "+");
     }
     if (s.pack_loading) {
         const char* waiting = "LOADING WHEN IDLE";

@@ -82,6 +82,14 @@ struct Config {
     // every 10 ms, the Feather host every 26 ms (clicks, as on a real drive
     // stepping that slowly).
     uint32_t seek_gap_us = 20000;
+    // A seek ends sooner, once no step has come for seek_end_periods of its
+    // own step period (but at least seek_end_min_us): the head has stopped,
+    // and its stop sound (synth.h) should come as close to that as it can.
+    // A real drive's carriage stops within a step of its last one; a PC
+    // seeking every 3-6 ms is heard to stop 9-18 ms later, not 20. A step
+    // after that is the head starting again: it clicks, as any first step.
+    uint32_t seek_end_periods = 3;
+    uint32_t seek_end_min_us = 6000;
     // A run of steps that starts here is silent: SynthMinder's mailbox
     // (mailbox.h), so the head's trip back from it to the disk makes no
     // sound. The trip out can't be told from any other seek until it
@@ -107,12 +115,16 @@ public:
     void setQuietCylinder(int cylinder) { cfg_.quiet_cylinder = cylinder; }
 
     void onDriveEvent(const DriveEvent& e);
-    // Ends a seek once no step has come for seek_gap_us. Call often (core 0
+    // Ends a seek once no step has come for endGapUs(). Call often (core 0
     // does once a millisecond).
     void update(uint32_t now_us);
 
     // Takes the next sound event, oldest first.
     bool pop(Event& e);
+
+    // How long a seek waits for its next step before it's over: three of its
+    // step periods, between seek_end_min_us and seek_gap_us.
+    uint32_t endGapUs() const;
 
     bool motorOn() const { return motor_; }
     bool seeking() const { return seeking_; }
@@ -131,6 +143,7 @@ private:
     bool seeking_ = false;
     bool have_last_ = false;   // a moving step has happened
     uint32_t last_step_us_ = 0;
+    uint32_t period_us_ = 0;   // the running seek's last step interval
     bool last_inwards_ = false;
     uint8_t cylinder_ = 0;
     uint16_t seek_steps_ = 0;

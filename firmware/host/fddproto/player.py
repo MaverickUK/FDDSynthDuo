@@ -11,8 +11,11 @@ samples/Placeholder.
 The rules are the ones the synth's firmware will follow (docs/activity.md):
   MOTOR_ON    spinup.wav, then spin.wav looping until MOTOR_OFF
   MOTOR_OFF   the spin loop stops; spindown.wav
-  STEP        step.wav
-  SEEK_START  seek.wav looping until SEEK_END (at its last step)
+  STEP        step_in.wav or step_out.wav by the step's direction (else step.wav)
+  SEEK_START  seek_in.wav or seek_out.wav looping (else seek.wav), until SEEK_END
+  SEEK_END    (at the seek's last step) with stop_in.wav or stop_out.wav, the
+              seek's direction: the loop stops and the stop plays. Without:
+              the loop runs one step-sample longer, the last click's tail
   BUMP        bump.wav
   INSERT      insert.wav;  EJECT  eject.wav
 
@@ -35,13 +38,20 @@ from fddproto.paths import REPO
 PACK = REPO / "samples" / "Placeholder"
 LEAD_IN_S = 0.2   # silence before the first event
 TAIL_S = 0.5      # after the last
-NAMES = ("spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject")
+# synth::Pack::NAMES: the first six are required, the rest optional.
+NAMES = ("spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject",
+         "step_in", "step_out", "seek_in", "seek_out", "stop_in", "stop_out")
 
 
 @dataclass
 class Pack:
     rate: int
     sounds: dict[str, list[int]]  # name -> 16-bit samples
+
+    def own(self, name: str, inwards: bool, shared: str | None) -> str | None:
+        """The sound for a direction: `name`_in or _out if the pack has it, else `shared`."""
+        d = f"{name}_{'in' if inwards else 'out'}"
+        return d if self.sounds.get(d) else shared
 
 
 def load_pack(folder: Path) -> Pack:
@@ -91,8 +101,10 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
             out[i] += s[(i - start) % len(s)]
 
     motor_on = seek_on = None
+    seek_in = False  # the running seek's direction
     for e in events:
         n = at(e.t_us)
+        inwards = bool(e.args) and e.args[0] in ("IN", "INNER")
         if e.sound == "MOTOR_ON" and motor_on is None:
             place("spinup", n)
             motor_on = n + len(pack.sounds["spinup"])  # the loop takes over where spin-up ends
@@ -101,11 +113,16 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
             place("spindown", n)
             motor_on = None
         elif e.sound == "STEP":
-            place("step", n)
+            place(pack.own("step", inwards, "step"), n)
         elif e.sound == "SEEK_START" and seek_on is None:
-            seek_on = n
+            seek_on, seek_in = n, inwards
         elif e.sound == "SEEK_END" and seek_on is not None:
-            loop("seek", seek_on, n + len(pack.sounds["step"]))  # until the last step's click dies away
+            stop = pack.own("stop", seek_in, None)
+            if stop:  # the head lands: the travel stops, the landing plays
+                loop(pack.own("seek", seek_in, "seek"), seek_on, n)
+                place(stop, n)
+            else:  # until the last step's click dies away
+                loop(pack.own("seek", seek_in, "seek"), seek_on, n + len(pack.sounds[pack.own("step", seek_in, "step")]))
             seek_on = None
         elif e.sound == "BUMP":
             place("bump", n)
@@ -114,7 +131,7 @@ def render(events: list[trace.Act], pack: Pack) -> list[int]:
     if motor_on is not None:  # still spinning at the end of the trace
         loop("spin", motor_on, len(out))
     if seek_on is not None:
-        loop("seek", seek_on, len(out))
+        loop(pack.own("seek", seek_in, "seek"), seek_on, len(out))
 
     return [32767 if v > 32767 else -32768 if v < -32768 else v for v in out]
 

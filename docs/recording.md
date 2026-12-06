@@ -2,6 +2,8 @@
 
 Two scripts turn a real 3.5-inch drive into a sample pack. `firmware/scripts/record_drive.py` drives the drive with `gw` while the Mac records it and logs when each action ran. `firmware/scripts/make_drive_pack.py` then cuts the pack from the recording and the log.
 
+On Windows, a USB floppy drive and a USB mic do the same with no controller, and give the head's sounds for each direction: [A USB floppy drive](#a-usb-floppy-drive), below.
+
 ## Setup
 
 - **The drive on the Feather's cable**, in place of the BB48R: unplug the carrier from the Feather. The FeatherWing doesn't power a drive, so give the drive its own 5 V (and 12 V, if it's an old one).
@@ -75,3 +77,72 @@ It loops 40 whole steps from the middle of the median seek in `--seeks`, startin
 `firmware/host/tests/test_cut_seek.py` runs it on a simulated recording.
 
 `firmware/samples/RealDrive`'s seek comes from the Evesham's memo (`--seeks 145.5:153.5 --steps 126.5:134.5 --step-ms 5.052`); its steps, spin, inserts and ejects from the Feather session; its bump from Recorded. Its spin-up and spin-down are still the Feather's.
+
+## A USB floppy drive
+
+A USB floppy and a USB microphone on a Windows PC make a pack with no other hardware, and with the head's sounds for each direction (step, travel and landing, in and out: [activity.md](activity.md#a-sample-pack)). `firmware/scripts/record_usb_floppy.py` drives the drive and records the mic; `firmware/scripts/make_head_pack.py` cuts the pack; `firmware/scripts/head_ab.py` puts the synth beside the real drive to listen to. TeacUSB was made this way (6 December 2026: a TEAC FD-05PUB and a Samson Meteor Mic).
+
+A USB floppy isn't the drive in a PC: it's a slim drive with its own controller, which picks the step rate (the TEAC's: 4.15 ms) and runs the motor itself. Its sounds are its own, so treat its pack as one drive's, and the method as the point: the same session on an internal drive needs a controller that steps on request (a Greaseweazle) in place of the reads.
+
+### Setup
+
+- **Windows, the drive as A:** with a disk in it. The session only reads it. Raw reads (`\.\A:`) need no admin rights.
+- **The mic** 10-20 cm from the drive, beside it rather than on it, in a quiet room. `--list-mics` lists the inputs; `--mic` takes part of a name.
+- **The level:** `--check` records one stroke each way and says whether the loudest peak sits between -30 and -3 dBFS. Set the mic's input level in Windows' Sound settings until it does: the Samson clipped at its +13 dB and sat at -15 dBFS at +10 dB.
+- **Python:** numpy, scipy and sounddevice (`firmware/host/requirements.txt`).
+
+### Recording
+
+```
+cd firmware
+scripts/record_usb_floppy.py --mic Samson --check
+scripts/record_usb_floppy.py --mic Samson
+```
+
+It takes about 3 minutes, unattended. A USB floppy can't be told to step: every move is a read of a sector on the cylinder wanted, and the drive's controller moves the head there at its own rate. So:
+- a read on the head's own cylinder runs the motor with no step (each read a different head and sector, so the drive's buffer never answers without the disk);
+- a read on the next cylinder is a single step;
+- a read further away is a seek.
+
+The plan, in order:
+1. 3 s of the room, the motor stopped;
+2. three spin-ups from rest, each followed by 4 s of reads on the same cylinder (the disk turning), then 8 s for the motor to stop by itself;
+3. single steps in and out at cylinders 10, 30, 50 and 70, three each way;
+4. seeks of 2, 3, 5, 10, 20 and 40 cylinders, three each way;
+5. five full strokes each way (0 to 79 and back);
+6. a sequential read, cylinders 20 to 30 and back, a step a read;
+7. 8 s more: the last spin-down.
+
+Moves are a second apart, so each one's ringing has died before the next. Everything goes into `firmware/host/runs/<time>-usb-floppy/`: `recording.wav` (48 kHz) and `session.json` (when each read was issued, on the recording's clock: the audio is captured in the same process).
+
+### Cutting the pack
+
+```
+scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive --audition /tmp/teac.wav
+```
+
+What it does, all at 22.05 kHz after a 40 Hz high-pass (the room's rumble):
+- **Finds each move.** A read's first step comes about 25 ms after it's issued: the first point where the signal climbs 15 dB over the 250 ms before.
+- **Measures the step period from the full strokes.** A step from rest is a 100-150 Hz thump that rings for 20-25 ms; the travel between is 25 dB quieter. In the 60-400 Hz band's 5 ms envelope, a stroke is two thumps: its first step and its last. The period is the time between them over 78 steps (the TEAC: 4.15 ms, every stroke within 0.03 ms). Shorter seeks aren't used: there a revolution's thump is easily taken for the stop.
+- **Cuts each sound as the most typical of its takes**, the one closest to their median:
+  - `step_in`, `step_out`: 70 ms from a single step's rise, at cylinders 10-50 (70 rings brighter, by the inner end);
+  - `seek_in`, `seek_out`: 20 whole steps from the middle of a full stroke, looped with a 4 ms crossfade;
+  - `stop_in`, `stop_out`: 70 ms from the rise of a full stroke's last step;
+  - `step`, `seek`: copies of `step_in` and `seek_in`, for firmware that plays one sound both ways;
+  - `spinup`: 0.6 s from the motor's start (the drive's read completes at speed);
+  - `spin`: 3 revolutions, measured by the envelope's repeat (the TEAC: 199.95 ms, 300 RPM), from where the disk turns with no head moves, looped;
+  - `spindown`: 0.8 s from just before the motor's level drops by 8 dB, where the drive stops it by itself.
+- **No bump of its own:** a USB floppy finds track 0 by its sensor and never knocks the stop. `--borrow` takes another pack's, at that pack's level against its own step.
+- **One gain for the whole pack** (as `make_drive_pack.py`): a step 6 dB under full scale, nothing but the bump over it, so the drive's own balance holds: the TEAC's motor is quiet, about 25 dB under its steps.
+
+It writes `firmware/samples/<name>/` and `pack_notes.json` beside the WAVs (the step period and its spread, the revolution, the gain, and where each cut came from), and prints the same. `firmware/host/tests/test_head_pack.py` runs it on a simulated session.
+
+### Listening
+
+```
+scripts/head_ab.py host/runs/<time>-usb-floppy --packs RealDrive TeacUSB --out /tmp/ab
+```
+
+For each stretch of the session (the single steps, the seeks, the strokes, the sequential read) it writes the real drive and each pack playing the same moves by the firmware's rules (`fddproto.player`), separately and one after another in `ab.wav`. The synth's events are what the drive's tracker makes of each move: `STEP` at the first step, `SEEK_START` at the second, `SEEK_END` at the last, the measured period apart. Every version has its motor running throughout, levelled so each pack's spin loop matches the real motor; within a stretch, one gain puts the loudest at -1 dBFS. So the head's sounds are heard against the same motor, as at one volume setting.
+
+Judge by ear: the numbers only say whether the envelopes line up, not whether it sounds like a drive.

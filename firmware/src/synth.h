@@ -5,10 +5,14 @@
 // The rules:
 //   MOTOR_ON    spinup plays once; the spin loop starts where it ends
 //   MOTOR_OFF   the spin loop stops; spindown plays once
-//   STEP        step plays once
-//   SEEK_START  the seek loop starts
-//   SEEK_END    the seek loop stops one step-sample later (the last click's tail)
+//   STEP        step_in or step_out plays once, by the step's direction
+//               (step if the pack has no sound for that direction)
+//   SEEK_START  seek_in or seek_out loops, by the seek's direction (or seek)
+//   SEEK_END    with stop_in or stop_out (the seek's direction): the loop
+//               stops and the stop plays, the head landing. Without: the
+//               loop stops one step-sample later (the last click's tail)
 //   BUMP        bump plays once;  INSERT, EJECT  insert, eject play once
+// The direction sounds are optional: a pack without them plays as before.
 // Loops play from their own start, so each begins at its first sample. The
 // mix is the plain sum of everything playing, saturated to 16 bits. The
 // volume then scales it, like an amp's volume knob: at 100% (the default)
@@ -32,24 +36,51 @@ struct Sample {
 };
 
 struct Pack {
+    // How many sounds a pack can have, and their files' names (without
+    // .wav), in the order of the slots below and of loadedMask()'s bits.
+    static constexpr int SOUNDS = 14;
+    static constexpr const char* NAMES[SOUNDS] = {"spinup",  "spin",     "spindown", "step",    "seek",
+                                                  "bump",    "insert",   "eject",    "step_in", "step_out",
+                                                  "seek_in", "seek_out", "stop_in",  "stop_out"};
+
     uint32_t rate = 0;  // every sample shares it
     Sample spinup, spin, spindown, step, seek, bump, insert, eject;
-    // The sounds the rules can't do without (insert and eject are optional).
+    // The head's sounds for each direction (docs/activity.md): optional.
+    // In is towards the higher cylinders (the hub), out towards cylinder 0.
+    Sample step_in, step_out, seek_in, seek_out, stop_in, stop_out;
+
+    Sample* slot(int i) {
+        Sample* all[SOUNDS] = {&spinup, &spin,    &spindown, &step,     &seek,    &bump,    &insert,
+                               &eject,  &step_in, &step_out, &seek_in, &seek_out, &stop_in, &stop_out};
+        return i >= 0 && i < SOUNDS ? all[i] : nullptr;
+    }
+    const Sample* slot(int i) const { return const_cast<Pack*>(this)->slot(i); }
+
+    // The sound for a step, seek or stop in a direction: the direction's own
+    // if the pack has it, else the shared one (none for a stop).
+    const Sample& stepFor(bool inwards) const { return pick(inwards ? step_in : step_out, step); }
+    const Sample& seekFor(bool inwards) const { return pick(inwards ? seek_in : seek_out, seek); }
+    const Sample& stopFor(bool inwards) const { return inwards ? stop_in : stop_out; }
+
+    // The sounds the rules can't do without (the rest are optional).
     bool complete() const {
         return spinup.length && spin.length && spindown.length && step.length && seek.length && bump.length;
     }
-    // Bit n: the nth sound above (spinup first) is loaded; ui::SOUND_NAMES order.
-    uint8_t loadedMask() const {
-        const Sample* all[] = {&spinup, &spin, &spindown, &step, &seek, &bump, &insert, &eject};
-        uint8_t mask = 0;
-        for (int i = 0; i < 8; ++i)
-            if (all[i]->length) mask |= uint8_t(1u << i);
+    // Bit n: sound n of NAMES is loaded.
+    uint16_t loadedMask() const {
+        uint16_t mask = 0;
+        for (int i = 0; i < SOUNDS; ++i)
+            if (slot(i)->length) mask |= uint16_t(1u << i);
         return mask;
     }
     uint32_t bytes() const {
-        return 2 * (spinup.length + spin.length + spindown.length + step.length + seek.length + bump.length +
-                    insert.length + eject.length);
+        uint32_t n = 0;
+        for (int i = 0; i < SOUNDS; ++i) n += slot(i)->length;
+        return 2 * n;
     }
+
+private:
+    static const Sample& pick(const Sample& own, const Sample& shared) { return own.length ? own : shared; }
 };
 
 class Mixer {
@@ -89,6 +120,8 @@ private:
         bool on = false;
         uint32_t start = 0;
         uint32_t stop = UINT32_MAX;  // the first sample not played
+        const Sample* sample = nullptr;  // a seek's: by its direction
+        bool inwards = false;            // a seek's direction, for its stop
     };
 
     void play(const Sample& s);

@@ -1,0 +1,24 @@
+{
+ "run": "20261206-105936-usb-floppy",
+ "step_ms": 4.151,
+ "step_ms_range": [
+  4.15,
+  4.18
+ ],
+ "gain_db": 6.3,
+ "cuts": {
+  "step_in": "77.438 s: cylinder 50 to 51, the most typical of 9",
+  "seek_in": "155.8 s on: 20 steps of a full stroke, its middle, looped; the most typical of 5",
+  "stop_in": "156.004 s: a full stroke's last step, from its rise; the most typical of 5",
+  "step_out": "58.302 s: cylinder 11 to 10, the most typical of 9",
+  "seek_out": "151.382 s on: 20 steps of a full stroke, its middle, looped; the most typical of 5",
+  "stop_out": "145.664 s: a full stroke's last step, from its rise; the most typical of 5",
+  "step": "a copy of step_in",
+  "seek": "a copy of seek_in",
+  "spinup": "25.910 s: a read with the motor stopped, 0.6 s from its start; the most typical of 3",
+  "spin": "17.185 s on: 3 revolutions of 199.9 ms, looped; the most typical of 3",
+  "spindown": "19.801 s: the motor stopping by itself, 0.8 s; the most typical of 3",
+  "revolution_ms": 199.95,
+  "bump": "borrowed from RealDrive, +6.0 dB against a step as there"
+ }
+}

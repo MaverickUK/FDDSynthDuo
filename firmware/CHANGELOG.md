@@ -4,6 +4,21 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.6] - 2026-12-06
+
+### Added
+- **Console `v`, a sound test:** type `v`, then a line of moves, then Enter, and the synth plays them with no host on the cable. `m1`/`m0` the motor, `w<ms>` a wait, `c<cyl>` where the head starts, `i<n>/<us>` and `o<n>/<us>` steps in or out that far apart (a step out at cylinder 0 knocks the stop): `m1 w800 c0 i79/3000 w500 o79/3000 m0`. The moves go to the tracker as drive events, on time (`sound_test::Sequencer`, `src/sound_test.*`), so the seeks, their ends and the mixer are the board's own. Only the sound moves: the drive's head stays put. `scripts/sound_test.py` plays sets of them: a PC, a USB floppy, a Greaseweazle and the Feather seeking, a DOS session's moves, a recalibrate grinding.
+
+## [0.25.0-dev.5] - 2026-12-06
+
+### Added
+- **The head's sounds for each direction:** a pack can have `step_in`/`step_out` (a step from rest), `seek_in`/`seek_out` (the travel, looped) and `stop_in`/`stop_out` (a seek landing). A step plays its direction's sound; a seek loops its direction's travel and, at its end, stops the loop at once and plays the landing. All optional: a pack without them plays as before (`synth::Pack::stepFor`, `seekFor`, `stopFor`; [docs/activity.md](../docs/activity.md#a-sample-pack)). The Sounds screen shows `step+` and `seek+` when a pack has both directions. A real drive's seek is a thump, a whirr 25 dB quieter, and a second thump as the head lands, and each direction sounds different (measured on a USB floppy: [docs/activity.md](../docs/activity.md#what-a-real-seek-sounds-like)); one looped `seek.wav` at one level had none of that.
+- **`samples/TeacUSB`:** a pack from a TEAC USB floppy with every direction sound, cut by `scripts/make_head_pack.py` from a `scripts/record_usb_floppy.py` session (Windows, a USB floppy and a USB mic). `scripts/head_ab.py` renders the real drive beside the synth playing the same moves, motor and all. The method: [docs/recording.md](../docs/recording.md#a-usb-floppy-drive).
+
+### Changed
+- **A seek ends when its head stops:** after three of its own step periods with no step (6-20 ms), not a flat 20 ms, so the landing sounds 9-18 ms after a PC's last step rather than 20 (`activity::Config::seek_end_periods`, `Tracker::endGapUs`). A step after that is the head starting again, and clicks.
+- `render_events` writes its samples in binary on Windows too.
+
 ## [0.25.0-dev.4] - 2026-11-18
 
 ### Fixed

@@ -44,23 +44,20 @@ std::vector<uint8_t> load(const std::string& path) {
 
 // The card's sample pack, as sd_image::loadPack reads it.
 struct PackFiles {
-    std::vector<int16_t> samples[8];
+    std::vector<int16_t> samples[synth::Pack::SOUNDS];
     synth::Pack pack;
     std::string name;  // the folder's, as the firmware shows it
     bool load(const std::string& dir) {
         name = dir.substr(dir.find_last_of('/') + 1);
-        const char* names[] = {"spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject"};
-        synth::Sample* slots[] = {&pack.spinup, &pack.spin, &pack.spindown, &pack.step,
-                                  &pack.seek,   &pack.bump, &pack.insert,   &pack.eject};
-        for (int i = 0; i < 8; ++i) {
-            std::vector<uint8_t> f = ::load(dir + "/" + names[i] + ".wav");
+        for (int i = 0; i < synth::Pack::SOUNDS; ++i) {
+            std::vector<uint8_t> f = ::load(dir + "/" + synth::Pack::NAMES[i] + ".wav");
             WavInfo info;
             if (f.empty() || parseWavHeader(f.data(), f.size(), uint32_t(f.size()), info) != WavError::Ok ||
                 !wavIsPlayable(info))
                 continue;
             samples[i].resize(info.dataBytes / 2);
             std::memcpy(samples[i].data(), &f[info.dataOffset], info.dataBytes & ~1u);
-            *slots[i] = synth::Sample{samples[i].data(), uint32_t(samples[i].size())};
+            *pack.slot(i) = synth::Sample{samples[i].data(), uint32_t(samples[i].size())};
             pack.rate = info.sampleRate;
         }
         return pack.complete();

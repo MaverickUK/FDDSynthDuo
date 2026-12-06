@@ -56,6 +56,7 @@
 #include "rdata_stream.h"
 #include "sd_image.h"
 #include "settings.h"
+#include "sound_test.h"
 #include "synth.h"
 #include "track_source.h"
 #include "welcome_disk.h"
@@ -1019,10 +1020,17 @@ static uint32_t g_activity_checked_us = 0;
 
 static bool printLine(const char* line, size_t n);
 
+// Console `v`: moves for the sound alone, with no host (sound_test.h).
+static sound_test::Sequencer g_sound_test;
+
 static void serviceActivity() {
     activity::DriveEvent in;
     while (g_drive_events.pop(in)) g_activity.onDriveEvent(in);
     uint32_t now = time_us_32();
+    if (g_sound_test.running()) {
+        while (g_sound_test.next(now, in)) g_activity.onDriveEvent(in);
+        if (!g_sound_test.running()) Serial.println("# sound test done");
+    }
     if (now - g_activity_checked_us >= 1000) {
         g_activity_checked_us = now;
         g_activity.update(now);
@@ -1474,12 +1482,14 @@ static void runShortTest() {
 // once if the drive is idle, so the card is never written under the host;
 // `!` then restarts with it. Prints the file as it now is.
 static constexpr uint32_t SETTING_LINE_MS = 30000;
-static char g_setting_line[settings::NAME + 32];
+static char g_setting_line[256];  // a setting, an image's name, or a sound test's moves
+static_assert(sizeof g_setting_line >= settings::NAME + 32, "room for a setting");
 static size_t g_setting_len = 0;
 static bool g_taking_setting = false;
 static uint32_t g_setting_ms = 0;  // when `e` was typed
-// The same line, after `j`: an image's name to swap to.
-static bool g_line_is_jump = false;
+// What the line is for: `e` a setting, `j` an image's name to swap to,
+// `v` a sound test's moves.
+static char g_line_kind = 'e';
 
 // Console `j`: straight to the image typed (its name, with or without the
 // extension), one swap instead of a `]` for each image on the way.
@@ -1558,10 +1568,16 @@ static bool takeSettingChar(int c) {
     if (c == '\r' || c == '\n') {
         if (!g_setting_len) return true;  // the Enter after `e` itself
         g_taking_setting = false;
-        if (g_line_is_jump)
+        if (g_line_kind == 'j') {
             applyJumpLine();
-        else
+        } else if (g_line_kind == 'v') {
+            if (const char* why = g_sound_test.start(g_setting_line, g_setting_len, time_us_32()))
+                Serial.printf("# sound test: %s\n", why);
+            else
+                Serial.println("# sound test playing");
+        } else {
             applySettingLine();
+        }
         return true;
     }
     if (g_setting_len < sizeof g_setting_line) g_setting_line[g_setting_len++] = char(c);
@@ -1585,7 +1601,8 @@ static void handleConsole() {
 #else
                 Serial.println("# h help, p pins, s stats, i image, [ ] previous/next image, j jump to an image, l list images, d disk in/out, "
                                "g generated disk on/off, 1 2 which drive i [ ] d g t act on, k next sample pack, "
-                               "t time a loader step, z zero timings, , . < > the panel's button, press and turns, e set a setting, ! restart, m mark, "
+                               "t time a loader step, z zero timings, , . < > the panel's button, press and turns, e set a setting, "
+                               "v a sound test (moves with no host), ! restart, m mark, "
                                "x short test (cable unplugged), b reboot to bootloader");
 #endif
                 break;
@@ -1632,9 +1649,16 @@ static void handleConsole() {
                 g_setting_len = 0;
                 g_setting_ms = millis();
                 g_taking_setting = true;
-                g_line_is_jump = c == 'j';
+                g_line_kind = char(c);
                 Serial.println(c == 'j' ? "# type an image's name (robocod, or ROBOCOD.ADF), then Enter"
                                         : "# type a setting (interface=shugart), then Enter");
+                break;
+            case 'v':  // a sound test: moves for the synth alone (sound_test.h)
+                g_setting_len = 0;
+                g_setting_ms = millis();
+                g_taking_setting = true;
+                g_line_kind = 'v';
+                Serial.println("# type moves (m1 w800 c0 i79/3000 w500 o79/3000 m0), then Enter");
                 break;
             case 'l': listImages(); break;
             case '!':

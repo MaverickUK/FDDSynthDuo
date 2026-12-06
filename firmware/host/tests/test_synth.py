@@ -1,8 +1,9 @@
 """The firmware's mixer (src/synth.*) against the player (fddproto.player),
 which is its spec: the same events and pack must give the same samples,
 exactly. No hardware needed. test/tools/render_events runs the mixer.
-Every test runs with both packs: the stand-in, and the one recorded from a
-real drive, which has no insert or eject.
+Every test runs with three packs: the stand-in; one recorded from a real
+drive, which has no insert or eject; and TeacUSB, which has the head's
+sounds for each direction (step_in, seek_out, stop_in and the rest).
 """
 from __future__ import annotations
 
@@ -19,10 +20,12 @@ from fddproto.paths import REPO
 pytestmark = pytest.mark.sim
 
 TOOL = REPO / ".pio/native-tests/render_events"
+if not TOOL.exists() and TOOL.with_suffix(".exe").exists():  # built on Windows
+    TOOL = TOOL.with_suffix(".exe")
 SESSION = REPO / ".pio/native-tests/pc_session_act.txt"
 
 
-PACKS = [player.PACK, REPO / "samples" / "Recorded"]
+PACKS = [player.PACK, REPO / "samples" / "Recorded", REPO / "samples" / "TeacUSB"]
 
 
 @pytest.fixture(scope="module", params=PACKS, ids=lambda p: p.name)
@@ -87,13 +90,13 @@ def test_random_sessions(pack):
                 lines.append(f"ACT {t} {'MOTOR_OFF' if motor else 'MOTOR_ON'}")
                 motor = not motor
             elif choice < 0.35 and not seeking:
-                lines.append(f"ACT {t} SEEK_START IN 5")
+                lines.append(f"ACT {t} SEEK_START {rng.choice(('IN', 'OUT'))} 5")
                 seeking = True
             elif choice < 0.55 and seeking:
                 lines.append(f"ACT {t} SEEK_END 40 20")
                 seeking = False
             elif choice < 0.9:
-                lines.append(f"ACT {t} STEP OUT 7")
+                lines.append(f"ACT {t} STEP {rng.choice(('IN', 'OUT'))} 7")
             else:
                 lines.append(f"ACT {t} BUMP OUTER")
         compare(lines, pack)

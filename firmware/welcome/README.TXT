@@ -66,6 +66,9 @@ SOUNDS
 Sample packs go in folders under /samples on the card, one folder a pack:
 spinup.wav, spin.wav, spindown.wav, step.wav, seek.wav and bump.wav
 (insert.wav and eject.wav if you like): 16-bit mono WAVs, one sample rate.
+A pack can also give the head a sound for each direction: step_in.wav,
+step_out.wav, seek_in.wav, seek_out.wav, stop_in.wav and stop_out.wav (the
+seek landing). Without them, step.wav and seek.wav play both ways.
 
 MORE
 

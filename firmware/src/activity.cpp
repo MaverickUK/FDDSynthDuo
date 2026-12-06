@@ -128,11 +128,13 @@ void Tracker::onDriveEvent(const DriveEvent& e) {
 
     if (seeking_) {
         ++seek_steps_;
+        period_us_ = e.time_us - last_step_us_;
     } else if (close && inwards == last_inwards_) {
         // The second close step: the first already clicked, so a seek
         // starts from here and counts both.
         seeking_ = true;
         seek_steps_ = 2;
+        period_us_ = e.time_us - last_step_us_;
         ++seeks_;
         emit(Event{e.time_us, Sound::SeekStart, inwards, e.cylinder, 0});
     } else {
@@ -145,8 +147,19 @@ void Tracker::onDriveEvent(const DriveEvent& e) {
     cylinder_ = e.cylinder;
 }
 
+uint32_t Tracker::endGapUs() const {
+    uint64_t g = uint64_t(cfg_.seek_end_periods) * period_us_;
+    if (g < cfg_.seek_end_min_us) g = cfg_.seek_end_min_us;
+    if (g > cfg_.seek_gap_us) g = cfg_.seek_gap_us;
+    return uint32_t(g);
+}
+
 void Tracker::update(uint32_t now_us) {
-    if (seeking_ && now_us - last_step_us_ > cfg_.seek_gap_us) endSeek(last_step_us_);
+    if (seeking_ && now_us - last_step_us_ > endGapUs()) {
+        endSeek(last_step_us_);
+        // The head has stopped: its next step starts a new run, and clicks.
+        have_last_ = false;
+    }
 }
 
 size_t format(const Event& e, char* buf, size_t size) {

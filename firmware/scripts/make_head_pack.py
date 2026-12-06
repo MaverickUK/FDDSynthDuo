@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Cuts a sample pack from a USB floppy session (scripts/record_usb_floppy.py),
+with the head's sounds for each direction. The method and what each sound
+is: docs/recording.md, "A USB floppy drive"; how the synth plays them:
+docs/activity.md.
+
+    scripts/make_head_pack.py host/runs/<time>-usb-floppy --name TeacUSB --borrow RealDrive
+    scripts/make_head_pack.py <run> --name TeacUSB --audition /tmp/teac.wav
+
+What it measures in the run, and cuts:
+  - The drive's step period: from each full stroke's first step to where
+    its stopping step lands, over the 78 steps between.
+  - step_in, step_out  one step from rest, each way: the most typical of the
+                       single steps at cylinders 10, 30 and 50 (70, by the
+                       inner end, rings brighter than the rest of the disk).
+  - seek_in, seek_out  the head travelling: 20 whole steps from the middle of
+                       the full strokes, the most typical, looped.
+  - stop_in, stop_out  the head stopping: from the rise of each stroke's last
+                       step, as it lands and rings.
+  - step, seek         copies of step_in and seek_in, for firmware that
+                       plays one sound for both directions.
+  - spinup             the motor from rest to speed (from a spin-up read).
+  - spin               whole revolutions of the disk turning, looped.
+  - spindown           the motor stopping by itself after the last read.
+  - bump               a USB floppy never knocks the stop (its controller
+                       finds track 0 by the sensor): --borrow takes another
+                       pack's, at that pack's level against its own step.
+One gain for the whole pack (make_drive_pack.py's rule: a step 6 dB under
+full scale, nothing but the bump over it), so the drive's balance holds.
+
+It writes samples/<name>/ (mono, 16-bit, 22.05 kHz, within the sample pool)
+and pack_notes.json beside the WAVs: the measurements and where each cut
+came from. Needs numpy and scipy (host/requirements.txt).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from scipy import signal
+from scipy.io import wavfile
+
+REPO = Path(__file__).resolve().parent.parent
+RATE = 22050
+PEAK = 10 ** (-1 / 20)  # the pack's loudest sample at -1 dBFS (make_recorded_pack.py)
+POOL_BYTES = 160 * 1024  # cfg::SAMPLE_POOL_MAX_BYTES
+LOOP_STEPS = 20          # steps in a seek loop
+STEP_S = 0.070           # a step's cut, from its rise: its ring has died by then
+STOP_S = 0.070
+SPINUP_S = 0.60          # from the motor's start: at speed (the drive's read completes) by then
+SPIN_REVS = 3
+SPINDOWN_S = 0.80
+
+# Pack sounds the firmware knows, in its order (synth::Pack::NAMES).
+NAMES = ("spinup", "spin", "spindown", "step", "seek", "bump", "insert", "eject",
+         "step_in", "step_out", "seek_in", "seek_out", "stop_in", "stop_out")
+
+
+# ---- The recording ------------------------------------------------------------------
+
+@dataclass
+class Move:
+    kind: str
+    frm: int
+    to: int
+    t0: float  # when the read was issued, in recording seconds
+
+    @property
+    def steps(self) -> int:
+        return abs(self.to - self.frm)
+
+    @property
+    def direction(self) -> str:
+        return "in" if self.to > self.frm else "out"
+
+
+@dataclass
+class Run:
+    x: np.ndarray            # at RATE, high-passed
+    moves: list[Move]
+    reads: list[dict]        # session.json's, as they are
+    notes: dict = field(default_factory=dict)
+
+    def at(self, t: float) -> int:
+        return int(round(t * RATE))
+
+
+def load_run(folder: Path) -> Run:
+    session = json.loads((folder / "session.json").read_text())
+    rate, x = wavfile.read(folder / "recording.wav")
+    x = x.astype(float) / 32768
+    if rate != RATE:
+        x = signal.resample_poly(x, RATE, rate)
+    # The room's rumble (traffic, the building) is under 40 Hz; a drive's lowest sound is its ~100 Hz carriage.
+    x = signal.sosfiltfilt(signal.butter(2, 40, "hp", fs=RATE, output="sos"), x)
+    moves = [Move(r["kind"], r["from"], r["to"], r["t0"]) for r in session["reads"]
+             if r.get("from") is not None and r["to"] != r["from"]]
+    return Run(x, moves, session["reads"])
+
+
+LOW = signal.butter(4, [60, 400], "bp", fs=RATE, output="sos")   # the carriage's thump
+HIGH = signal.butter(4, 800, "hp", fs=RATE, output="sos")        # the clicks and rattle
+
+
+def envelope_db(y: np.ndarray, sos=None, ms: float = 3) -> np.ndarray:
+    if sos is not None:
+        y = signal.sosfiltfilt(sos, y)
+    w = max(1, int(RATE * ms / 1000))
+    return 20 * np.log10(np.sqrt(np.convolve(y ** 2, np.ones(w) / w, "same")) + 1e-9)
+
+
+def onset(run: Run, t0: float, window: float = 0.12) -> float:
+    """The first step after a read was issued: where the 1 ms envelope first
+    climbs 15 dB over the 250 ms before. A USB drive starts moving about
+    25 ms after the read is issued."""
+    a = run.at(t0)
+    e = np.convolve(np.abs(run.x[a: a + run.at(window)]), np.ones(22) / 22, "same")
+    room = np.median(np.abs(run.x[max(0, a - run.at(0.3)): a - run.at(0.05)]))
+    hit = np.nonzero(e > room * 10 ** (15 / 20))[0]
+    if not len(hit):
+        raise ValueError(f"no step heard after {t0:.2f} s")
+    return (a + hit[0]) / RATE
+
+
+def thumps(run: Run, start: float, steps: int, period_guess: float = 0.0045) -> np.ndarray:
+    """When each loud thump of a seek begins (s): where the low band's 5 ms
+    envelope climbs through 10 dB under the seek's loudest. A step from rest
+    rings for 20-25 ms; the 5 ms envelope keeps its ring one thump, and the
+    head's travel between stays well under."""
+    a = run.at(start - 0.005)
+    e = envelope_db(run.x[a: a + run.at(period_guess * steps * 1.4 + 0.06)], LOW, 5)
+    above = e > e.max() - 10
+    ups = np.nonzero(above[1:] & ~above[:-1])[0] + 1
+    return (a + ups) / RATE
+
+
+def last_step(run: Run, start: float, steps: int, period_guess: float = 0.0045) -> float:
+    """Where a seek's stopping step begins: its last loud thump."""
+    return float(thumps(run, start, steps, period_guess)[-1])
+
+
+def rise(run: Run, near: float, before: float = 0.012) -> int:
+    """The sample where a step's sound starts, looking back from its peak:
+    where the envelope first climbs 12 dB over the few ms before it."""
+    i0, i1 = run.at(near - before), run.at(near) + 1
+    e = np.convolve(np.abs(run.x[i0:i1]), np.ones(22) / 22, "same")
+    base = np.median(e[: run.at(0.004)])
+    return i0 + int(np.argmax(e > base * 4))
+
+
+def typical(clips: list[np.ndarray]) -> int:
+    """Which clip is closest to the median of all of them: the most typical."""
+    m = np.median(np.stack(clips), 0)
+    return int(np.argmin([np.sum((c - m) ** 2) for c in clips]))
+
+
+def fade(y: np.ndarray, in_ms: float = 1.0, out_ms: float = 15.0) -> np.ndarray:
+    y = y.copy()
+    a, b = int(RATE * in_ms / 1000), int(RATE * out_ms / 1000)
+    if a:
+        y[:a] *= np.linspace(0, 1, a)
+    if b:
+        y[-b:] *= np.linspace(1, 0, b) ** 2
+    return y
+
+
+def loop(x: np.ndarray, start: int, length: int, crossfade: int) -> np.ndarray:
+    """`length` samples from `start` that loop seamlessly: the samples just
+    past the end fade into the start."""
+    y = x[start: start + length + crossfade].copy()
+    w = np.linspace(0, 1, crossfade)
+    y[:crossfade] = y[:crossfade] * w + y[length: length + crossfade] * (1 - w)
+    return y[:length]
+
+
+# ---- Measuring ----------------------------------------------------------------------
+
+def step_period(run: Run) -> tuple[float, list[float]]:
+    """Seconds a step, from the full strokes: over 78 steps, a stop found a
+    few ms out is a small error (over a short seek, a revolution's thump
+    taken for the stop is a large one)."""
+    each = []
+    for m in run.moves:
+        if m.steps >= 70:
+            th = thumps(run, onset(run, m.t0), m.steps)  # the first and last, found the same way
+            each.append((th[-1] - th[0]) / (m.steps - 1))
+    if not each:
+        raise SystemExit("no full strokes in the run")
+    return float(np.median(each)), each
+
+
+def revolution(run: Run, a: int, b: int) -> float:
+    """The disk's revolution (s) between samples a and b: the strongest
+    repeat of the low band's envelope, 150-250 ms (240-400 RPM)."""
+    e = envelope_db(run.x[a:b], LOW, 5)
+    e = e - e.mean()
+    ac = np.correlate(e, e, "full")[len(e) - 1:]
+    lo, hi = run.at(0.15), run.at(0.25)
+    return (lo + int(np.argmax(ac[lo:hi]))) / RATE
+
+
+# ---- Cutting ------------------------------------------------------------------------
+
+def cut_head(run: Run, period: float) -> tuple[dict[str, np.ndarray], dict]:
+    sounds, notes = {}, {}
+    n_step = int(round(period * RATE))
+    for d in ("in", "out"):
+        # A step from rest, mid-disk.
+        clips, where = [], []
+        for m in run.moves:
+            if m.steps == 1 and m.kind == "step" and m.direction == d and min(m.frm, m.to) < 60:
+                i = rise(run, onset(run, m.t0) + 0.004, 0.006)
+                clips.append(run.x[i - run.at(0.001): i + run.at(STEP_S)])
+                where.append((round(i / RATE, 3), m.frm, m.to))
+        if not clips:
+            raise SystemExit(f"no single steps {d} in the run")
+        k = typical(clips)
+        sounds[f"step_{d}"] = fade(clips[k], 0.5, 20)
+        notes[f"step_{d}"] = f"{where[k][0]} s: cylinder {where[k][1]} to {where[k][2]}, the most typical of {len(clips)}"
+
+        # The travel loop and the stop, from the full strokes.
+        loops, stops, lw, sw = [], [], [], []
+        for m in run.moves:
+            if m.steps >= 70 and m.direction == d:
+                t = onset(run, m.t0)
+                te = last_step(run, t, m.steps, period)
+                mid = run.at((t + te) / 2) - LOOP_STEPS // 2 * n_step
+                loops.append(loop(run.x, mid, LOOP_STEPS * n_step, run.at(0.004)))
+                lw.append(round(mid / RATE, 3))
+                i = rise(run, te + 0.004)
+                stops.append(run.x[i - run.at(0.001): i + run.at(STOP_S)])
+                sw.append(round(i / RATE, 3))
+        if not loops:
+            raise SystemExit(f"no full strokes {d} in the run")
+        k = typical(loops)
+        sounds[f"seek_{d}"] = loops[k]
+        notes[f"seek_{d}"] = f"{lw[k]} s on: {LOOP_STEPS} steps of a full stroke, its middle, looped; the most typical of {len(loops)}"
+        k = typical(stops)
+        sounds[f"stop_{d}"] = fade(stops[k], 0.5, 20)
+        notes[f"stop_{d}"] = f"{sw[k]} s: a full stroke's last step, from its rise; the most typical of {len(stops)}"
+    sounds["step"], sounds["seek"] = sounds["step_in"], sounds["seek_in"]
+    notes["step"], notes["seek"] = "a copy of step_in", "a copy of seek_in"
+    return sounds, notes
+
+
+def cut_motor(run: Run) -> tuple[dict[str, np.ndarray], dict]:
+    sounds, notes = {}, {}
+    ups = [r for r in run.reads if r["kind"] == "spinup"]
+    if not ups:
+        raise SystemExit("no spin-ups in the run")
+    # Spin-up: from the motor's start (the read's first sound) to speed.
+    starts = [onset(run, r["t0"], 0.2) for r in ups]
+    clips = [run.x[run.at(t) - run.at(0.002): run.at(t) + run.at(SPINUP_S)] for t in starts]
+    k = typical(clips)
+    sounds["spinup"] = fade(clips[k], 2, 10)
+    notes["spinup"] = f"{starts[k]:.3f} s: a read with the motor stopped, {SPINUP_S} s from its start; the most typical of {len(clips)}"
+
+    # Spin: whole revolutions, after the last read of a spin-up's run of reads
+    # (no head moves, the motor still running), before it stops.
+    spins = [r for r in run.reads if r["kind"] == "spin"]
+    last = {}
+    for r in spins:  # the last spin read before each spin-up's motor stop
+        u = max(u for u in starts if u < r["t0"])
+        last[u] = r
+    loops, where, revs = [], [], []
+    for u, r in last.items():
+        a = run.at(r["t1"] + 0.3)
+        b = a + run.at(1.5)
+        rev = revolution(run, a, b)
+        revs.append(rev)
+        loops.append(loop(run.x, a, int(round(SPIN_REVS * rev * RATE)), run.at(0.02)))
+        where.append(round(a / RATE, 3))
+    n = min(len(c) for c in loops)
+    k = typical([c[:n] for c in loops])
+    sounds["spin"] = loops[k]
+    rev = float(np.median(revs))
+    notes["spin"] = f"{where[k]} s on: {SPIN_REVS} revolutions of {revs[k] * 1000:.1f} ms, looped; the most typical of {len(loops)}"
+
+    # Spin-down: the drive stops its motor a few seconds after the last read,
+    # with a thump. Find where the 150-600 Hz band (the motor) drops by 8 dB.
+    band = signal.butter(4, [150, 600], "bp", fs=RATE, output="sos")
+    clips, where = [], []
+    for u, r in last.items():
+        a = run.at(r["t1"] + 0.3)
+        e = envelope_db(run.x[a: a + run.at(6.0)], band, 50)
+        level = np.median(e[: run.at(1.0)])
+        drop = np.nonzero(e[run.at(0.5):] < level - 8)[0]
+        if not len(drop):
+            continue
+        stop = a + run.at(0.5) + drop[0]
+        i = stop - run.at(0.15)
+        clips.append(run.x[i: i + run.at(SPINDOWN_S)])
+        where.append(round(i / RATE, 3))
+    if not clips:
+        raise SystemExit("no spin-down heard: is the session's last wait long enough for the motor to stop?")
+    k = typical(clips)
+    sounds["spindown"] = fade(clips[k], 0, 200)
+    notes["spindown"] = f"{where[k]} s: the motor stopping by itself, {SPINDOWN_S} s; the most typical of {len(clips)}"
+    return sounds, notes | {"revolution_ms": round(rev * 1000, 2)}
+
+
+def read_wav(path: Path) -> np.ndarray:
+    rate, y = wavfile.read(path)
+    if rate != RATE:
+        raise SystemExit(f"{path}: {rate} Hz, not {RATE}")
+    return y.astype(float) / 32768
+
+
+def balance(sounds: dict[str, np.ndarray]) -> tuple[dict[str, np.ndarray], float]:
+    """One gain: a step 6 dB under the peak and nothing over it (the bump
+    comes in at its own level, after)."""
+    peak = {k: np.abs(v).max() for k, v in sounds.items()}
+    steps = max(peak[k] for k in ("step_in", "step_out"))
+    gain = min(PEAK / 2 / steps, PEAK / max(peak.values()))
+    return {k: v * gain for k, v in sounds.items()}, gain
+
+
+def borrow_bump(sounds: dict[str, np.ndarray], pack: Path) -> str:
+    """The other pack's bump, at its level against that pack's step, put
+    against this pack's step the same way."""
+    bump, step = read_wav(pack / "bump.wav"), read_wav(pack / "step.wav")
+    ours = max(np.abs(sounds[k]).max() for k in ("step_in", "step_out"))
+    g = ours / np.abs(step).max()
+    sounds["bump"] = np.clip(bump * g, -PEAK, PEAK)
+    return f"borrowed from {pack.name}, {20 * np.log10(np.abs(bump).max() / np.abs(step).max()):+.1f} dB against a step as there"
+
+
+def fit(sounds: dict[str, np.ndarray]) -> None:
+    total = sum(len(v) for v in sounds.values()) * 2
+    if total > POOL_BYTES:
+        raise SystemExit(f"the pack is {total} bytes, over the {POOL_BYTES}-byte sample pool")
+
+
+def write_wav(path: Path, y: np.ndarray) -> None:
+    wavfile.write(path, RATE, np.round(np.clip(y, -1, 32767 / 32768) * 32768).astype(np.int16))
+
+
+def make_pack(run_dir: Path, out: Path, borrow: Path | None) -> tuple[dict[str, np.ndarray], dict]:
+    run = load_run(run_dir)
+    period, each = step_period(run)
+    head, head_notes = cut_head(run, period)
+    motor, motor_notes = cut_motor(run)
+    sounds, gain = balance(head | motor)
+    notes = {"run": run_dir.name, "step_ms": round(float(period) * 1000, 3),
+             "step_ms_range": [round(float(min(each)) * 1000, 2), round(float(max(each)) * 1000, 2)],
+             "gain_db": round(float(20 * np.log10(gain)), 1), "cuts": head_notes | motor_notes}
+    if borrow:
+        notes["cuts"]["bump"] = borrow_bump(sounds, borrow)
+    fit(sounds)
+    out.mkdir(parents=True, exist_ok=True)
+    for name in NAMES:
+        if name in sounds:
+            write_wav(out / f"{name}.wav", sounds[name])
+    (out / "pack_notes.json").write_text(json.dumps(notes, indent=1) + "\n")
+    return sounds, notes
+
+
+def audition(sounds: dict[str, np.ndarray]) -> np.ndarray:
+    gap = np.zeros(int(0.4 * RATE))
+    order = [("spinup", 1), ("spin", 4), ("step_in", 3), ("step_out", 3), ("seek_in", 4), ("stop_in", 1),
+             ("seek_out", 4), ("stop_out", 1), ("bump", 1), ("spindown", 1)]
+    parts = []
+    for name, times in order:
+        if name in sounds:
+            parts += ([sounds[name]] + ([] if name.startswith(("spin", "seek")) and name != "spindown" else [gap])) * times
+            parts.append(gap)
+    return np.concatenate(parts)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("run", type=Path, help="a run folder from record_usb_floppy.py")
+    ap.add_argument("--name", default="UsbFloppy", help="the pack's folder under samples/")
+    ap.add_argument("--borrow", help="a pack under samples/ to take the bump from")
+    ap.add_argument("--audition", type=Path, help="also write each sound in turn, to listen to")
+    args = ap.parse_args()
+    out = REPO / "samples" / args.name
+    sounds, notes = make_pack(args.run, out, REPO / "samples" / args.borrow if args.borrow else None)
+    for name in NAMES:
+        if name in sounds:
+            v = sounds[name]
+            print(f"  {name:9s} {1000 * len(v) / RATE:6.0f} ms  peak {20 * np.log10(np.abs(v).max() + 1e-9):6.1f} dBFS  "
+                  f"{notes['cuts'].get(name, '')}")
+    total = sum(len(v) for v in sounds.values()) * 2
+    print(f"step {notes['step_ms']} ms (range {notes['step_ms_range']}), revolution {notes['cuts']['revolution_ms']} ms; "
+          f"{total // 1024} KB of {POOL_BYTES // 1024} KB, in {out}")
+    missing = [n for n in ("bump",) if n not in sounds]
+    if missing:
+        print(f"no {', '.join(missing)}: --borrow a pack for it, or the firmware won't load this one")
+    if args.audition:
+        write_wav(args.audition, audition(sounds))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -40,8 +40,8 @@ bool contiguous(unsigned drive = 0);
 const PackList& packs();
 
 // Loads pack `index` of packs(): its spinup.wav, spin.wav, spindown.wav,
-// step.wav, seek.wav, bump.wav (and optionally insert.wav, eject.wav):
-// mono, 16-bit, one rate. The samples go into one allocation sized to the
+// step.wav, seek.wav, bump.wav (and optionally insert.wav, eject.wav and the
+// head's sounds for each direction, synth::Pack::NAMES): mono, 16-bit, one rate. The samples go into one allocation sized to the
 // pack, up to `max_bytes`; a pack bigger than that is cut short. The last
 // pack loaded is freed first, so whatever plays it (synth::Mixer::reset)
 // must be told. Returns true if the pack is complete (synth::Pack::complete).

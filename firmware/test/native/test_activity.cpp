@@ -1,10 +1,12 @@
 // Tests for slice 4: the drive observer and the sound-event tracker, first
 // on their own, then fed by the virtual hosts through the drive model.
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include "activity.h"
+#include "sound_test.h"
 #include "check.h"
 #include "drive.h"
 #include "virtual_hosts.h"
@@ -67,15 +69,49 @@ TEST(test_tracker_close_steps_are_a_seek) {
     activity::Tracker tr;
     for (uint32_t i = 0; i < 10; ++i) tr.onDriveEvent(stepAt(1000 + i * 3000, head::Step::Out, uint8_t(9 - i)));
     CHECK(tr.seeking());
-    tr.update(1000 + 9 * 3000 + 20000);  // exactly the gap: not over yet
+    CHECK_EQ(tr.endGapUs(), 9000u);  // three of its 3 ms steps
+    tr.update(1000 + 9 * 3000 + 9000);  // exactly the gap: not over yet
     CHECK(tr.seeking());
-    tr.update(1000 + 9 * 3000 + 20001);
+    tr.update(1000 + 9 * 3000 + 9001);
     CHECK(!tr.seeking());
     auto ev = lines(drain(tr));
     CHECK_EQ(ev.size(), 3u);
     CHECK_STR(ev[0], "ACT 1000 STEP OUT 9");
     CHECK_STR(ev[1], "ACT 4000 SEEK_START OUT 8");
     CHECK_STR(ev[2], "ACT 28000 SEEK_END 0 10");  // timed at its last step
+}
+
+TEST(test_tracker_seek_end_follows_its_step_rate) {
+    // A Greaseweazle's 10 ms steps: three would be 30 ms, so the 20 ms cap.
+    activity::Tracker slow;
+    for (uint32_t i = 0; i < 5; ++i) slow.onDriveEvent(stepAt(i * 10000, head::Step::In, uint8_t(i + 1)));
+    CHECK_EQ(slow.endGapUs(), 20000u);
+    // 1 ms steps: three would be 3 ms, so the 6 ms floor.
+    activity::Tracker fast;
+    for (uint32_t i = 0; i < 5; ++i) fast.onDriveEvent(stepAt(i * 1000, head::Step::In, uint8_t(i + 1)));
+    CHECK_EQ(fast.endGapUs(), 6000u);
+    // A USB floppy's 4.4 ms: 13.2 ms.
+    activity::Tracker usb;
+    for (uint32_t i = 0; i < 5; ++i) usb.onDriveEvent(stepAt(i * 4400, head::Step::In, uint8_t(i + 1)));
+    CHECK_EQ(usb.endGapUs(), 13200u);
+}
+
+TEST(test_tracker_head_starting_again_clicks) {
+    // A seek at 3 ms, a 15 ms pause (over its 9 ms end, under the 20 ms gap),
+    // then on the same way: the head stopped, so it starts again with a click.
+    activity::Tracker tr;
+    for (uint32_t i = 0; i < 4; ++i) tr.onDriveEvent(stepAt(i * 3000, head::Step::In, uint8_t(i + 1)));
+    tr.onDriveEvent(stepAt(9000 + 15000, head::Step::In, 5));
+    tr.onDriveEvent(stepAt(9000 + 18000, head::Step::In, 6));
+    tr.update(100000);
+    auto ev = lines(drain(tr));
+    CHECK_EQ(ev.size(), 6u);
+    CHECK_STR(ev[0], "ACT 0 STEP IN 1");
+    CHECK_STR(ev[1], "ACT 3000 SEEK_START IN 2");
+    CHECK_STR(ev[2], "ACT 9000 SEEK_END 4 4");
+    CHECK_STR(ev[3], "ACT 24000 STEP IN 5");
+    CHECK_STR(ev[4], "ACT 27000 SEEK_START IN 6");
+    CHECK_STR(ev[5], "ACT 27000 SEEK_END 6 2");
 }
 
 TEST(test_tracker_reversal_ends_a_seek) {
@@ -369,12 +405,74 @@ TEST(test_blind_recalibrate_grinds) {
     CHECK_EQ(ev[2].time_us, ev[3].time_us);
 }
 
+
+// ---- Console `v`: moves for the sound alone (sound_test.h) -------------------------------
+
+// Runs a sound test to its end through a tracker, as core 0 does (a pass every 100 us).
+static std::vector<std::string> playLine(const char* line, uint32_t t0 = 5000) {
+    sound_test::Sequencer seq;
+    CHECK(seq.start(line, std::strlen(line), t0) == nullptr);
+    activity::Tracker tr;
+    activity::DriveEvent in;
+    uint32_t now = t0;
+    for (int i = 0; i < 200000 && seq.running(); ++i, now += 100) {
+        while (seq.next(now, in)) tr.onDriveEvent(in);
+        tr.update(now);
+    }
+    tr.update(now + 100000);
+    return lines(drain(tr));
+}
+
+TEST(test_sound_test_full_stroke) {
+    auto ev = playLine("m1 w100 c0 i79/4000 w500 m0");
+    CHECK_EQ(ev.size(), 5u);
+    CHECK_STR(ev[0], "ACT 5000 MOTOR_ON");
+    CHECK_STR(ev[1], "ACT 105000 STEP IN 1");
+    CHECK_STR(ev[2], "ACT 109000 SEEK_START IN 2");
+    CHECK_STR(ev[3], "ACT 417000 SEEK_END 79 79");  // 78 steps later
+    // The wait starts a period after the last step: 417000 + 4000 + 500 ms.
+    CHECK_STR(ev[4], "ACT 921000 MOTOR_OFF");
+}
+
+TEST(test_sound_test_bumps_at_the_stop) {
+    auto ev = playLine("c1 o3/3000");
+    CHECK_EQ(ev.size(), 3u);
+    CHECK_STR(ev[0], "ACT 5000 STEP OUT 0");
+    CHECK_STR(ev[1], "ACT 8000 BUMP OUTER");
+    CHECK_STR(ev[2], "ACT 11000 BUMP OUTER");
+}
+
+TEST(test_sound_test_slow_steps_click) {
+    auto ev = playLine("c40 i3/26000");  // the Feather's rate: three clicks
+    CHECK_EQ(ev.size(), 3u);
+    CHECK_STR(ev[2], "ACT 57000 STEP IN 43");
+}
+
+TEST(test_sound_test_rejects_bad_lines) {
+    sound_test::Sequencer seq;
+    auto bad = [&](const char* l) { return seq.start(l, std::strlen(l), 0) != nullptr; };
+    CHECK(bad(""));
+    CHECK(bad("x5"));
+    CHECK(bad("m2"));
+    CHECK(bad("i0"));
+    CHECK(bad("i5/100"));  // under 500 us
+    CHECK(bad("c99"));
+    CHECK(!seq.running());
+    CHECK(!bad("i5/3000 w10 o2"));
+    CHECK(seq.running());
+}
 }  // namespace
 
 void runActivityTests() {
     RUN(test_tracker_single_steps_click);
     RUN(test_tracker_close_steps_are_a_seek);
+    RUN(test_tracker_seek_end_follows_its_step_rate);
+    RUN(test_tracker_head_starting_again_clicks);
     RUN(test_tracker_reversal_ends_a_seek);
+    RUN(test_sound_test_full_stroke);
+    RUN(test_sound_test_bumps_at_the_stop);
+    RUN(test_sound_test_slow_steps_click);
+    RUN(test_sound_test_rejects_bad_lines);
     RUN(test_tracker_bumps);
     RUN(test_tracker_motor_and_disk);
     RUN(test_tracker_trip_back_from_the_mailbox_is_silent);

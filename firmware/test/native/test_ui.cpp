@@ -248,6 +248,30 @@ TEST(test_screen_sounds) {
     preview(c, "sounds");
 }
 
+TEST(test_screen_sounds_marks_directions) {
+    // A pack with step_in and step_out (bits 8 and 9) but only seek_in: a +
+    // after step, none after seek.
+    Card k;
+    Canvas plain, marked;
+    k.s.sounds_loaded = 0x3F;
+    screens::sounds(plain, k.s);
+    k.s.sounds_loaded = 0x3F | ui::STEP_DIRECTIONS | 0x0400;
+    screens::sounds(marked, k.s);
+    preview(marked, "sounds_directions");
+    // Step is the fourth name (left column, row 4), seek the fifth (right column, row 1).
+    auto lit = [](const Canvas& c, int x0, int y0) {
+        int n = 0;
+        for (int x = x0; x < x0 + Canvas::CHAR_W; ++x)
+            for (int y = y0; y < y0 + 7; ++y) n += c.get(x, y);
+        return n;
+    };
+    int step_x = 2 + 10 + Canvas::textWidth("step"), step_y = 13 + 3 * 10;
+    int seek_x = 66 + 10 + Canvas::textWidth("seek"), seek_y = 13;
+    CHECK_EQ(lit(plain, step_x, step_y), 0);
+    CHECK(lit(marked, step_x, step_y) > 0);
+    CHECK_EQ(lit(marked, seek_x, seek_y), 0);
+}
+
 TEST(test_screen_stats) {
     Card k;
     Canvas c;
@@ -703,6 +727,7 @@ void runUiTests() {
     RUN(test_screen_volume);
     RUN(test_screen_head_trace);
     RUN(test_screen_sounds);
+    RUN(test_screen_sounds_marks_directions);
     RUN(test_screen_stats);
     RUN(test_screen_splash);
     RUN(test_ui_splash_then_home);
