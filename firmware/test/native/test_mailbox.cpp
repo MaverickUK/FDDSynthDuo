@@ -678,6 +678,23 @@ TEST(test_link_ignores_what_isnt_a_sentence) {
     CHECK_EQ(d.vol, 10);
 }
 
+// A sentence starts at its $, whatever came before it with no line end:
+// SynthWifi's try at 115200 reads at 1 Mbaud as noise with no LF, which
+// once spoilt every request after it.
+TEST(test_link_starts_a_line_at_each_dollar) {
+    FakeDuo d;
+    duo::Link link(d);
+    std::string noise = "\x80\xF8\x01x\xFE";
+    noise.push_back('\0');  // a framing error reads as a 0
+    CHECK_STR(linkSay(link, noise + line("FDC,1,VOL,30")), crlf("FDK,1,VOL,OK,"));
+    CHECK_EQ(d.vol, 30);
+    CHECK_EQ(link.ignored(), 1u);  // the noise
+    CHECK_STR(linkSay(link, std::string(300, 'x') + line("FDC,1,VOL,40")), crlf("FDK,1,VOL,OK,"));
+    CHECK_EQ(d.vol, 40);
+    CHECK_STR(linkSay(link, line("FDC,1,VOL,50")), crlf("FDK,1,VOL,OK,"));  // nothing before it: none ignored
+    CHECK_EQ(link.ignored(), 2u);
+}
+
 TEST(test_link_announces_changes) {
     FakeDuo d;
     d.two = true;
@@ -759,6 +776,7 @@ void runMailboxTests() {
     RUN(test_duo_info);
     RUN(test_link_sends_a_cover_in_pieces);
     RUN(test_link_ignores_what_isnt_a_sentence);
+    RUN(test_link_starts_a_line_at_each_dollar);
     RUN(test_link_holds_a_request_while_replying);
     RUN(test_link_announces_changes);
     RUN(test_link_never_announces_inside_a_reply);

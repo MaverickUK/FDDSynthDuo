@@ -9,6 +9,14 @@ namespace duo {
 
 void Link::take(char c) {
     if (c == '\r') return;
+    // A sentence starts at its $: anything before it on the line is noise (a
+    // request SynthWifi tried at the other baud rate reads as bytes with no
+    // LF), dropped, so it can't spoil the sentence after it.
+    if (c == '$' && (line_len_ || too_long_)) {
+        ++ignored_;
+        line_len_ = 0;
+        too_long_ = false;
+    }
     if (c != '\n') {
         if (line_len_ < LINE_MAX)
             line_[line_len_++] = c;

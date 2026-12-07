@@ -4,6 +4,11 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.14] - 2026-12-07
+
+### Fixed
+- **SynthWifi's link stopped answering after the Duo restarted** with SynthWifi running. Asked nothing while the Duo was starting, SynthWifi tried the request at 115200 too, which reads at 1 Mbaud as noise with no line end; the noise stayed at the start of the next line, so every request after it was ignored (`link=0/<n>` in `s`), and each failure made SynthWifi try 115200 again. A sentence now starts at its `$`, whatever came before it on the line (`Link::take`; `test_link_starts_a_line_at_each_dollar`).
+
 ## [0.25.0-dev.13] - 2026-12-07
 
 ### Changed
