@@ -1305,6 +1305,16 @@ public:
         panel::model().remoteVolume(volume, millis());
         return nullptr;
     }
+    const char* preview() override {
+        // Only with the drives idle and the motor off: its moves go to the
+        // tracker as drive events, and its spin-down would cut the real one.
+        if (!driveIdle() || g_activity.motorOn() || g_sound_test.running() || g_pack_request >= 0) return "busy";
+        if (!g_pack_ok) return "nopack";
+        const char* line = sound_test::PREVIEW;
+        if (const char* why = g_sound_test.start(line, std::strlen(line), time_us_32())) return why;
+        Serial.println("# preview playing");
+        return nullptr;
+    }
     const char* set(const char* key, const char* value) override {
         if (!g_card) return "card";
         bool allowed = false;

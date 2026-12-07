@@ -94,6 +94,10 @@ public:
     virtual const char* eject(unsigned drive, unsigned asked_on) = 0;
     virtual const char* setPack(size_t index) = 0;
     virtual const char* setVolume(int volume) = 0;
+    // Plays the pack's sounds for a few seconds (sound_test::PREVIEW) through
+    // the speaker: nullptr, or why not (`busy`: a drive is in use or its motor
+    // on, or a preview or a pack's loading under way; `nopack`).
+    virtual const char* preview() = 0;
     virtual const char* set(const char* key, const char* value) = 0;
 
 protected:

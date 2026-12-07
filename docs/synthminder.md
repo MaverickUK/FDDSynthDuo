@@ -66,6 +66,7 @@ Each is a sentence in the HDD Synth's format: `$BODY*CS`, with CS the XOR of BOD
 | `FDC,1,EJECT,<A\|B>` | `$FDK,1,EJECT,OK,` |
 | `FDC,1,PACK,<index>` | `$FDK,1,PACK,OK,`: loaded once the drive is idle |
 | `FDC,1,VOL,<0-100>` | `$FDK,1,VOL,OK,` |
+| `FDC,1,PREVIEW` | `$FDK,1,PREVIEW,OK,`, and the speaker plays the pack's sounds for a few seconds: the spin-up, clicks, seeks and a knock at the stop while it spins, the spin-down, over within 5 s (`sound_test::PREVIEW`; from 0.25.0-dev.17). `ERR,busy` while a drive is in use or its motor on, a preview plays or a pack loads; `ERR,nopack` with none loaded |
 | `FDC,1,SET,<key>,<value>` | `$FDK,1,SET,OK,`: into FDDSYNTH.CFG once the drive is idle, from the next power-on. The value may hold commas (`drive`'s `a,b`): the fields after the key are joined again. `-` clears `device0` or `device1` (the drive then starts with the last disk in) |
 
 **An image's cover and info** (from 0.25.0-dev.12) sit beside it on the card with its name less the extension: `ROBOCOD.ADF`'s cover is `ROBOCOD.PNG` (square, 256 by 256 or so; it crosses the link once, then the browser keeps it: 20-30 KB takes well under a second from 0.25.0-dev.13, a few seconds before), its info `ROBOCOD.TXT`, lines of `key=value` as FDDSYNTH.CFG's (`#` or `;` starts a comment), such as:

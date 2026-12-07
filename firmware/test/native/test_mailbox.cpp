@@ -83,6 +83,10 @@ public:
         vol = v;
         return nullptr;
     }
+    const char* preview() override {
+        ++previews;
+        return preview_why;
+    }
     const char* set(const char* key, const char* value) override {
         last_set = std::string(key) + "=" + value;
         return std::strcmp(key, "drive") == 0 ? nullptr : "key";
@@ -92,6 +96,8 @@ public:
     std::map<size_t, std::string> covers, infos;  // by image: the files beside it
     bool busy = false;
     unsigned beside_reads = 0;
+    unsigned previews = 0;
+    const char* preview_why = nullptr;
     bool two = false;
     int disk[2] = {0, -1};
     int vol = 75;
@@ -663,6 +669,16 @@ TEST(test_link_sends_a_cover_in_pieces) {
     CHECK_STR(ask(d, "FDQ,1,COVER,DISK3.IMG,0", 0), line("FDK,1,COVER,ERR,link"));
 }
 
+TEST(test_duo_preview) {
+    FakeDuo d;
+    duo::Link link(d);
+    CHECK_STR(linkSay(link, line("FDC,1,PREVIEW")), crlf("FDK,1,PREVIEW,OK,"));
+    CHECK_EQ(d.previews, 1u);
+    d.preview_why = "busy";
+    CHECK_STR(linkSay(link, line("FDC,1,PREVIEW")), crlf("FDK,1,PREVIEW,ERR,busy"));
+    CHECK_EQ(d.previews, 2u);
+}
+
 TEST(test_link_ignores_what_isnt_a_sentence) {
     FakeDuo d;
     duo::Link link(d);
@@ -779,6 +795,7 @@ void runMailboxTests() {
     RUN(test_duo_files_say_what_is_beside);
     RUN(test_duo_info);
     RUN(test_link_sends_a_cover_in_pieces);
+    RUN(test_duo_preview);
     RUN(test_link_ignores_what_isnt_a_sentence);
     RUN(test_link_starts_a_line_at_each_dollar);
     RUN(test_link_holds_a_request_while_replying);

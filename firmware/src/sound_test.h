@@ -21,6 +21,13 @@
 
 namespace sound_test {
 
+// SynthWifi's Preview (FDC,1,PREVIEW): the pack's sounds in a few seconds.
+// The spin-up, then while it spins three clicks, a short seek in, a long one
+// out and a knock at the stop, then the spin-down: the motor goes off at
+// about 2.7 s, so with the longest spin-down (Recorded's 1.55 s) it's over
+// by 4.3 s, inside 5.
+constexpr const char* PREVIEW = "m1 w900 c30 i1 w200 i1 w200 o1 w300 i12/3000 w300 o40/3000 w300 o4/4000 w300 m0";
+
 class Sequencer {
 public:
     static constexpr size_t MAX_OPS = 48;

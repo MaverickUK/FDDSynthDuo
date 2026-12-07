@@ -330,6 +330,7 @@ void change(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
         if (!number(p, 3, v) || v < 0 || v > 100) return ack(r, what.text, "range");
         return ack(r, what.text, duo.setVolume(int(v)));
     }
+    if (p.is(2, "PREVIEW")) return ack(r, what.text, duo.preview());
     if (p.is(2, "SET")) {
         if (p.count < 5) return ack(r, what.text, "value");
         // A value with commas in (`drive` = `a,b`) arrives as several fields: joined again.

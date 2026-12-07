@@ -448,6 +448,28 @@ TEST(test_sound_test_slow_steps_click) {
     CHECK_STR(ev[2], "ACT 57000 STEP IN 43");
 }
 
+// SynthWifi's Preview: spin up, clicks, seeks and a knock while it spins,
+// then the motor off early enough for any pack's spin-down to end by 5 s.
+TEST(test_sound_preview) {
+    auto ev = playLine(sound_test::PREVIEW, 0);
+    auto at = [&](const char* what) {
+        for (const auto& e : ev)
+            if (e.find(what) != std::string::npos) return true;
+        return false;
+    };
+    CHECK_STR(ev.front(), "ACT 0 MOTOR_ON");
+    CHECK(at(" STEP IN "));
+    CHECK(at(" STEP OUT "));
+    CHECK(at(" SEEK_START IN "));
+    CHECK(at(" SEEK_START OUT "));
+    CHECK(at(" BUMP OUTER"));
+    CHECK(ev.back().find("MOTOR_OFF") != std::string::npos);
+    unsigned long off = std::strtoul(ev.back().c_str() + 4, nullptr, 10);
+    CHECK(off >= 2000000 && off <= 3400000);  // + the longest spin-down, 1.55 s: under 5 s
+    // The first move after the spin-up has had its time.
+    CHECK(std::strtoul(ev[1].c_str() + 4, nullptr, 10) >= 800000);
+}
+
 TEST(test_sound_test_rejects_bad_lines) {
     sound_test::Sequencer seq;
     auto bad = [&](const char* l) { return seq.start(l, std::strlen(l), 0) != nullptr; };
@@ -472,6 +494,7 @@ void runActivityTests() {
     RUN(test_sound_test_full_stroke);
     RUN(test_sound_test_bumps_at_the_stop);
     RUN(test_sound_test_slow_steps_click);
+    RUN(test_sound_preview);
     RUN(test_sound_test_rejects_bad_lines);
     RUN(test_tracker_bumps);
     RUN(test_tracker_motor_and_disk);

@@ -4,6 +4,11 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.17] - 2026-12-07
+
+### Added
+- **A preview of the sample pack** for SynthWifi's Sound panel: `FDC,1,PREVIEW` plays the pack's sounds through the speaker, over within 5 s: the spin-up, then while it spins three clicks, a short seek in, a long one out and a knock at the stop, then the spin-down (`sound_test::PREVIEW`, run by console `v`'s sequencer, so the tracker and mixer are the board's own). The motor goes off at 2.7 s, leaving room for the longest spin-down, Recorded's 1.55 s (`test_sound_preview`). Only with the drives idle and the motor off (`ERR,busy`: its moves are drive events to the tracker, and its spin-down would cut the real one), and with a pack loaded (`ERR,nopack`).
+
 ## [0.25.0-dev.16] - 2026-12-07
 
 ### Added
