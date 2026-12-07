@@ -95,7 +95,20 @@ void Link::event(const char* key_value) {
 }
 
 void Link::watch() {
-    if (!requests_ || sending()) return;
+    if (sending()) return;
+    if (!told_started_) {
+        // Once, as soon as it runs, asked or not: it has started. A SynthWifi
+        // page left open (its live link kept) knows nothing of the restart,
+        // and asks for everything again: the drives, disks and settings may
+        // differ.
+        told_started_ = true;
+        char started[VALUE_LEN];
+        std::snprintf(started, sizeof started, "started,%s", duo_.firmware());
+        len_ = at_ = 0;
+        event(started);
+        return;
+    }
+    if (!requests_) return;  // then silent until SynthWifi has spoken
     char req[32];
     size_t rn = sentence::make("FDQ,1,STATUS", 12, req, sizeof req);
     size_t count = values(scratch_, answer(duo_, LINK, req, uint32_t(rn), scratch_, sizeof scratch_), now_);
@@ -103,7 +116,7 @@ void Link::watch() {
     uint32_t sn = answer(duo_, LINK, req, uint32_t(rn), scratch_, sizeof scratch_);
     if (sn > sizeof settings_) sn = sizeof settings_;
     len_ = at_ = 0;
-    if (watching_) {
+    if (watching_) {  // the first look only remembers
         for (size_t i = 0; i < count; ++i) {
             bool same = false;
             for (size_t j = 0; j < seen_count_ && !same; ++j) same = std::strcmp(now_[i], seen_[j]) == 0;

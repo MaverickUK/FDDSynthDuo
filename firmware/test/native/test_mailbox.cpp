@@ -699,8 +699,10 @@ TEST(test_link_announces_changes) {
     FakeDuo d;
     d.two = true;
     duo::Link link(d);
+    link.watch();  // as soon as it runs: it has started, so a page left open asks for everything again
+    CHECK_STR(linkSay(link, ""), crlf((std::string("FDE,1,started,") + d.firmware()).c_str()));
     link.watch();
-    CHECK_STR(linkSay(link, ""), "");  // silent until SynthWifi has spoken
+    CHECK_STR(linkSay(link, ""), "");  // then silent until SynthWifi has spoken
     linkSay(link, line("FDQ,1,STATUS"));
     link.watch();  // what it saw: nothing to say yet
     CHECK_STR(linkSay(link, ""), "");
@@ -730,6 +732,8 @@ TEST(test_link_never_announces_inside_a_reply) {
     FakeDuo d;
     duo::Link link(d);
     linkSay(link, line("FDQ,1,STATUS"));
+    link.watch();
+    CHECK(contains(linkSay(link, ""), "FDE,1,started,"));  // asked before its first look: it still says so
     link.watch();
     for (char c : line("FDQ,1,PACKS")) link.take(c);  // a reply on its way out
     d.vol = 10;

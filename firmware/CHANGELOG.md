@@ -4,6 +4,16 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.16] - 2026-12-07
+
+### Added
+- **The Duo says it has started:** as soon as it runs, before SynthWifi has asked anything, it sends `$FDE,1,started,<firmware>` once (`Link::watch`); it used to stay silent until SynthWifi's first request, and its first look then announced nothing. A SynthWifi page left open across the restart never knew of it: changed from A and B to A only, it still showed B's panel and badges until reloaded. It now asks for everything again (SynthWifi 0.5.2).
+
+## [0.25.0-dev.15] - 2026-12-07
+
+### Fixed
+- **The power-on logo's floppy shutter is solid:** it's a grey gradient in `media/FDDSynthDuo.png`, light at the top, and only its darker lower half passed the threshold, so it showed half filled. `scripts/make_splash.py` now fills it solid before thresholding (a flood fill up to its black outline), its window a dark hole. The OLED previews in `docs/oled` are regenerated: the splash, and the Disks list with 0.25.0-dev.10's *Eject disk* (`disks_eject.png` new).
+
 ## [0.25.0-dev.14] - 2026-12-07
 
 ### Fixed

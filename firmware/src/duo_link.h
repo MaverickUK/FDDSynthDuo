@@ -18,6 +18,8 @@
 // as a_format at an eject), so the pages follow the encoder, the panel and
 // the PC. A change to SETTINGS sends `$FDE,1,settings,changed`. Never inside
 // a reply: they wait until it has gone, and a request waits for them.
+// Before that, once, as soon as it runs: `$FDE,1,started,<firmware>`, so a
+// page left open across a restart asks for everything again.
 //
 // Differences from the mailbox: no sector limit (a FILES reply holds every
 // image that fits in REPLY_MAX), STATUS's `mailbox` is `link`, and a swap of
@@ -83,6 +85,7 @@ private:
     uint32_t requests_ = 0, ignored_ = 0, events_ = 0;
     // What watch() last saw: STATUS's values, and SETTINGS's reply.
     bool watching_ = false;
+    bool told_started_ = false;  // `started` sent, at the first watch()
     char seen_[VALUES_MAX][VALUE_LEN] = {};
     size_t seen_count_ = 0;
     char now_[VALUES_MAX][VALUE_LEN] = {};
