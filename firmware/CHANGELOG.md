@@ -4,6 +4,11 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.13] - 2026-12-07
+
+### Changed
+- **SynthWifi's link runs at 1,000,000 baud** (was 115200), so covers cross it about eight times faster. 1 Mbaud divides the RP2350's 150 MHz exactly. Core 0 still never waits on the UART: each pass tops up its 32-byte FIFO, and the 256-byte receive buffer holds a whole request. SynthWifi 0.5.0 tries 1 Mbaud first and falls back to 115200, so either side can be updated first; an older SynthWifi hears nothing from this one.
+
 ## [0.25.0-dev.12] - 2026-12-07
 
 ### Added
