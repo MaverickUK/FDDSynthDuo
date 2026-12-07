@@ -8,20 +8,28 @@ pixel.
 
 The logo is cropped to its ink, scaled to fit the screen (Lanczos), and
 thresholded: its dark strokes, and the floppy's shutter, become lit pixels
-on the OLED's black. Dithering lost the detail at this size. Needs Pillow.
+on the OLED's black. The shutter is a grey gradient, light at the top, so
+it's filled solid first (only its darker half passed the threshold); its
+window stays a dark hole. Dithering lost the detail at this size. Needs
+Pillow.
 """
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 REPO = Path(__file__).resolve().parent.parent
 SRC = REPO.parent / "media" / "FDDSynthDuo.png"
 OUT = REPO / "src" / "splash_logo.h"
 W, H = 128, 64
 THRESHOLD = 150  # luminance at or under this is ink
+# A point inside the floppy's shutter, in the source image's pixels: the
+# fill spreads from it over the gradient (grey 102 to 217) up to the
+# shutter's black outline, and around its window, which the outline closes.
+SHUTTER_SEED = (100, 100)
+SHUTTER_SPREAD = 130  # how far from the seed's grey (217) the fill reaches
 
 
 def bitmap(src: Path = SRC) -> Image.Image:
@@ -29,6 +37,7 @@ def bitmap(src: Path = SRC) -> Image.Image:
     white = Image.new("RGBA", rgba.size, "white")
     white.alpha_composite(rgba)
     grey = white.convert("L")
+    ImageDraw.floodfill(grey, SHUTTER_SEED, 0, thresh=SHUTTER_SPREAD)  # the shutter, solid ink
     # Cropped to the dark ink: the floppy's grey shadow and the faint bars beside DUO would otherwise
     # widen the crop and shrink the logo, and DUO's bars break up at the smaller size.
     grey = grey.crop(grey.point(lambda v: 255 if v <= THRESHOLD else 0).getbbox())
