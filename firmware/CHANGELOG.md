@@ -4,6 +4,11 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.18] - 2026-12-07
+
+### Fixed
+- **The activity LED lights:** GPIO 25 (rev C's D2, and J13 for an external LED) was named in `config.h` but never driven, so neither ever lit. It now lights as a floppy drive's does: while the computer selects either drive (a PC keeps a drive selected while its motor runs), and while the motor runs (an Amiga's latched motor, the sound test and SynthWifi's preview). Driven at 8 mA, for D2 and J13's LED together.
+
 ## [0.25.0-dev.17] - 2026-12-07
 
 ### Added

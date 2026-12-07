@@ -1767,10 +1767,34 @@ static uint32_t core0StackUsed() {
     return uint32_t(__StackTop - p);
 }
 
+#if FIRMWARE_SLICE != 0
+// The activity LED (GPIO 25: rev C's D2 at the board's front edge, and J13 for an LED in the
+// face panel or the case's). It lights as a floppy drive's does: while the computer selects
+// either drive (a PC selects a drive for as long as its motor runs), and while the motor runs
+// (an Amiga's latched motor, the sound test and the preview).
+static void beginLed() {
+    gpio_init(cfg::PIN_BOARD_LED);
+    gpio_set_drive_strength(cfg::PIN_BOARD_LED, GPIO_DRIVE_STRENGTH_8MA);  // D2 and J13's LED together
+    gpio_put(cfg::PIN_BOARD_LED, 0);
+    gpio_set_dir(cfg::PIN_BOARD_LED, GPIO_OUT);
+}
+
+static void serviceLed() {
+    bool lit = g_activity.motorOn();
+    for (unsigned i = 0; i < g_drive_count && !lit; ++i) lit = g_shared[i].selected.load(std::memory_order_relaxed);
+    static bool shown = false;
+    if (lit == shown) return;
+    shown = lit;
+    gpio_put(cfg::PIN_BOARD_LED, lit);
+}
+
+#endif
+
 void setup() {
     paintStack();
     Serial.begin(115200);
 #if FIRMWARE_SLICE != 0
+    beginLed();
     panel::begin();  // first: looking for the display can block briefly, before anything runs
     chooseDisks();
     if (g_card) panel::model().setVolume(g_settings.volume);
@@ -1803,6 +1827,7 @@ void loop() {
     audio::service();
     serviceActivity();
     serviceHost();
+    serviceLed();
     servicePanel();
     audio::service();
     servicePack();      // only when the drive is idle
