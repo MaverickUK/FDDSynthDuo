@@ -36,6 +36,10 @@ void setBetweenReads(void (*between)());
 const char* name(unsigned drive = 0);
 bool contiguous(unsigned drive = 0);
 
+// Up to `cap` bytes from `offset` of image `index`'s cover (.png) or info
+// (.txt) beside it (ImageList::Beside). The bytes read, or -1.
+int readBeside(size_t index, ImageList::Kind kind, uint32_t offset, uint8_t* out, uint32_t cap);
+
 // The FDD Synth's sample packs: the folders under /samples (mount() lists them).
 const PackList& packs();
 

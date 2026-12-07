@@ -1258,6 +1258,20 @@ public:
     size_t imageCount() const override { return g_card ? sd_image::images().count() : 0; }
     const char* imageName(size_t i) const override { return sd_image::images().name(i); }
     uint32_t imageKB(size_t i) const override { return sd_image::images().size(i) / 1024; }
+    ImageList::Beside beside(size_t i, ImageList::Kind kind) const override {
+        if (!g_card || i >= sd_image::images().count()) return {};
+        return kind == ImageList::Kind::Cover ? sd_image::images().cover(i) : sd_image::images().info(i);
+    }
+    const char* readBeside(size_t i, ImageList::Kind kind, uint32_t offset, uint8_t* out, uint32_t cap,
+                           uint32_t& got) override {
+        // A card read takes milliseconds: only with the drives idle, as a pack
+        // loads, so a seek's settle time is never missed. SynthWifi asks again.
+        if (!driveIdle()) return "busy";
+        int n = sd_image::readBeside(i, kind, offset, out, cap);
+        if (n < 0) return "card";
+        got = uint32_t(n);
+        return nullptr;
+    }
 
     size_t settingCount() const override { return COUNT; }
     duo::Setting setting(size_t i) const override {

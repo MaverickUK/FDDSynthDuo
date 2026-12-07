@@ -4,6 +4,11 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.12] - 2026-12-07
+
+### Added
+- **Each image's cover and info, for SynthWifi's pages:** beside an image on the card, with its name less the extension, a cover (`ROBOCOD.PNG`) and a text of what it is (`ROBOCOD.TXT`, `key=value` lines: `title`, `description`, `publisher`, `year` and any others). The card's root is scanned for them at power-on (`ImageList::addBeside`), and FILES's lines say which each image has, with each file's size and modify stamp (`$FDF,...,<kind>,<beside>,<cover tag>,<info tag>`: three fields more, which SynthMinder's parser takes). Two new requests, on SynthWifi's link only and with the drives idle (else `ERR,busy`), since they read the card: `FDQ,1,INFO,<name>` sends the info's lines (`$FDI,1,<key>,<value>`, values %-escaped, a long one in several sentences), `FDQ,1,COVER,<name>,<offset>` the cover in base64, 96 bytes a sentence, about 1.1 KB a reply (`$FDB`). Host-tested in `test_mailbox.cpp`; [docs/synthminder.md](../docs/synthminder.md). 1 KB more RAM for the list, 1.2 KB for a cover's piece.
+
 ## [0.25.0-dev.11] - 2026-12-06
 
 ### Fixed

@@ -57,7 +57,9 @@ Each is a sentence in the HDD Synth's format: `$BODY*CS`, with CS the XOR of BOD
 | Request | Reply |
 |---|---|
 | `FDQ,1,STATUS` | one `$FDV,1,<key>,<value>` per value (below) |
-| `FDQ,1,FILES[,<from>]` | `$FDF,1,<index>,<count>,<name>,<KB>,<kind>` for each image on the card, from `<from>` (0 if left out), as many as fit; SynthMinder asks again from the next. Kind: `I` a sector image, `H` a flux image (HFE), `A` an Amiga disk. From past the end: `$FDF,1,<count>,<count>,-,0,-` |
+| `FDQ,1,FILES[,<from>]` | `$FDF,1,<index>,<count>,<name>,<KB>,<kind>,<beside>,<cover tag>,<info tag>` for each image on the card, from `<from>` (0 if left out), as many as fit; SynthMinder asks again from the next. Kind: `I` a sector image, `H` a flux image (HFE), `A` an Amiga disk. Beside (from 0.25.0-dev.12): `C` if the card has the image's cover, `M` its info, `CM` both, `-` neither (below); each tag is that file's size and FAT modify stamp in hex, `<size>.<stamp>`, or `-`, so a page can tell a changed file from one it has kept. From past the end: `$FDF,1,<count>,<count>,-,0,-` |
+| `FDQ,1,INFO,<name>` | `$FDI,1,<key>,<value>` for each `key=value` line of the image's info, then `$FDK,1,INFO,OK,`. Keys in lower case; values %-escaped (below); a value too long for one sentence comes in several with the same key, to be joined. SynthWifi's link only |
+| `FDQ,1,COVER,<name>,<offset>` | `$FDB,1,<offset>,<size>,<base64>` for each 96 bytes of the image's cover from `<offset>`, as many as fit (about 1.1 KB), then `$FDK,1,COVER,OK,`; asked again from where the last ended until `<size>`. From past the end: `$FDB,1,<size>,<size>,`. SynthWifi's link only |
 | `FDQ,1,PACKS` | `$FDP,1,<index>,<count>,<name>` for each sample pack |
 | `FDQ,1,SETTINGS` | `$FDS,1,<key>,<next>,<now>` for each setting SET changes: `drive`, `device0`, `device1` (not `interface` or `cable`: set wrong from the PC, they would lose it the drive). `<next>` is FDDSYNTH.CFG's (from the next power-on), `<now>` what the drive runs with; `-` for none |
 | `FDC,1,INSERT,<A\|B>,<name>` | `$FDK,1,INSERT,OK,`: the disk goes into that drive, as from the front panel (any case) |
@@ -65,6 +67,19 @@ Each is a sentence in the HDD Synth's format: `$BODY*CS`, with CS the XOR of BOD
 | `FDC,1,PACK,<index>` | `$FDK,1,PACK,OK,`: loaded once the drive is idle |
 | `FDC,1,VOL,<0-100>` | `$FDK,1,VOL,OK,` |
 | `FDC,1,SET,<key>,<value>` | `$FDK,1,SET,OK,`: into FDDSYNTH.CFG once the drive is idle, from the next power-on. The value may hold commas (`drive`'s `a,b`): the fields after the key are joined again. `-` clears `device0` or `device1` (the drive then starts with the last disk in) |
+
+**An image's cover and info** (from 0.25.0-dev.12) sit beside it on the card with its name less the extension: `ROBOCOD.ADF`'s cover is `ROBOCOD.PNG` (square, 256 by 256 or so; small, since it crosses the link at about 8 KB/s: 20-30 KB is a few seconds, once), its info `ROBOCOD.TXT`, lines of `key=value` as FDDSYNTH.CFG's (`#` or `;` starts a comment), such as:
+
+```
+title=James Pond 2: Robocod
+description=Fish agent James Pond infiltrates Santa's toy factory.
+publisher=Millennium
+year=1991
+platform=Amiga
+disk=1 of 1
+```
+
+SynthWifi's pages show the title for the name, the cover for the drawn disk, and every key in the disk's panel; any key is kept. Images that share a name less the extension (`GEN1440.IMG`, `GEN1440.HFE`) share them. The card's root is scanned for them at power-on (`ImageList::addBeside`). INFO reads up to 1.5 KB of the file. Its values are %-escaped: `%2C` for `,`, `%2A` `*`, `%24` `$`, `%25` `%`, and controls and every byte past ASCII as `%XX` (UTF-8 stays whole when a value is split). Both read the card, so they're answered only on SynthWifi's link (through the mailbox: `ERR,link`, the PC's write being under way) and only with the drives idle (`ERR,busy`: SynthWifi asks again). `ERR,notfound`: no such image; `ERR,none`: it has no such file.
 
 STATUS's keys: `firmware`, `drives` (`A`, `AB`), `mailbox` (the drive the request came through, or `link` from SynthWifi), `volume`, `pack` and `pack_index`, then for each drive by its letter (`a_`, `b_`): `disk` (the image, `welcome`, `generated`, or `-` for none), and with a disk in, `kb`, `format` (e.g. `1440 KB MFM 300 rpm`), `cylinder`, `motor` and `protect` (`on`/`off`).
 

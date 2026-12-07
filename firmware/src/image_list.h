@@ -46,6 +46,7 @@ public:
         }
         std::strcpy(entries_[at].name, name);
         entries_[at].size = size;
+        entries_[at].cover = entries_[at].info = Beside{};
         ++count_;
         return true;
     }
@@ -81,10 +82,52 @@ public:
     size_t next(size_t i) const { return count_ ? (i + 1) % count_ : 0; }
     size_t prev(size_t i) const { return count_ ? (i + count_ - 1) % count_ : 0; }
 
+    // A file beside an image, with its name less the extension: its cover
+    // (.png) or the text of what it is (.txt), for SynthWifi's pages
+    // (duo_commands.h's INFO and COVER). `size` 0: none. `stamp`: the
+    // file's FAT modify date and time (date << 16 | time), so a page can
+    // tell a changed file from the one it keeps.
+    struct Beside {
+        uint32_t size = 0;
+        uint32_t stamp = 0;
+    };
+    enum class Kind { Cover, Info };
+    // Which a file's name makes it (.png a cover, .txt the info), or false.
+    static bool besideKind(const char* name, Kind& kind) {
+        size_t n = std::strlen(name);
+        if (n <= 4 || n >= NAME) return false;
+        if (strcasecmp(name + n - 4, ".png") == 0) kind = Kind::Cover;
+        else if (strcasecmp(name + n - 4, ".txt") == 0) kind = Kind::Info;
+        else return false;
+        return true;
+    }
+    // Records `name` (ROBOCOD.PNG) for every image of the same name less its
+    // extension (ROBOCOD.ADF; GEN1440.IMG and GEN1440.HFE share theirs).
+    // Call once the images are added. Returns whether one was.
+    bool addBeside(const char* name, uint32_t size, uint32_t stamp) {
+        Kind kind;
+        if (!besideKind(name, kind) || size == 0) return false;
+        size_t base = std::strlen(name) - 4;
+        bool any = false;
+        for (size_t i = 0; i < count_; ++i) {
+            const char* image = entries_[i].name;
+            const char* dot = std::strrchr(image, '.');
+            if (!dot || size_t(dot - image) != base || strncasecmp(image, name, base) != 0) continue;
+            Beside& b = kind == Kind::Cover ? entries_[i].cover : entries_[i].info;
+            b.size = size;
+            b.stamp = stamp;
+            any = true;
+        }
+        return any;
+    }
+    const Beside& cover(size_t i) const { return entries_[i].cover; }
+    const Beside& info(size_t i) const { return entries_[i].info; }
+
 private:
     struct Entry {
         char name[NAME];
         uint32_t size;
+        Beside cover, info;
     };
     Entry entries_[MAX];
     size_t count_ = 0;

@@ -1,9 +1,11 @@
 // SynthMinder's mailbox (mailbox.h) and the drive's answers (duo_commands.h):
 // sentences, the sector format, and a virtual PC exchanging requests and
 // replies at cylinder 82 through the BIOS's reads and writes, as SYNMIND does.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -46,6 +48,22 @@ public:
     uint32_t imageKB(size_t) const override { return 1440; }
     size_t settingCount() const override { return 1; }
     duo::Setting setting(size_t) const override { return {"drive", "a,b", "a"}; }
+    ImageList::Beside beside(size_t i, ImageList::Kind kind) const override {
+        const auto& files = kind == ImageList::Kind::Cover ? covers : infos;
+        auto it = files.find(i);
+        ImageList::Beside b;
+        if (it != files.end()) b = {uint32_t(it->second.size()), 0x5B3A6C21};
+        return b;
+    }
+    const char* readBeside(size_t i, ImageList::Kind kind, uint32_t offset, uint8_t* out, uint32_t cap,
+                           uint32_t& got) override {
+        if (busy) return "busy";
+        ++beside_reads;
+        const std::string& file = (kind == ImageList::Kind::Cover ? covers : infos).at(i);
+        got = offset < file.size() ? uint32_t(std::min<size_t>(cap, file.size() - offset)) : 0;
+        std::memcpy(out, file.data() + offset, got);
+        return nullptr;
+    }
     const char* insert(unsigned drive, size_t image, unsigned asked_on) override {
         ++inserts;
         last_asked_on = asked_on;
@@ -71,6 +89,9 @@ public:
     }
 
     std::vector<std::string> images;
+    std::map<size_t, std::string> covers, infos;  // by image: the files beside it
+    bool busy = false;
+    unsigned beside_reads = 0;
     bool two = false;
     int disk[2] = {0, -1};
     int vol = 75;
@@ -243,7 +264,7 @@ TEST(test_duo_files_in_pages) {
     for (bool s : seen) CHECK(s);
     CHECK(asks > 1);
     CHECK(contains(ask(d, "FDQ,1,FILES,70"), "FDF,1,70,70,-,0,-"));
-    CHECK(contains(ask(d, "FDQ,1,FILES"), line("FDF,1,0,70,GAMEDISK0.IMG,1440,I")));
+    CHECK(contains(ask(d, "FDQ,1,FILES"), line("FDF,1,0,70,GAMEDISK0.IMG,1440,I,-,-,-")));
 }
 
 TEST(test_duo_changes) {
@@ -481,7 +502,165 @@ TEST(test_link_sends_every_file) {
     CHECK(lines > 40);
     CHECK(r.size() >= 2 && r.compare(r.size() - 2, 2, "\r\n") == 0);
     std::string rest = linkSay(link, line(("FDQ,1,FILES," + std::to_string(lines)).c_str()));
-    CHECK(contains(rest, crlf("FDF,1,69,70,GAMEDISK69.IMG,1440,I")));
+    CHECK(contains(rest, crlf("FDF,1,69,70,GAMEDISK69.IMG,1440,I,-,-,-")));
+}
+
+// ---- An image's cover and info, beside it on the card ----------------------------------
+
+TEST(test_image_list_finds_what_is_beside_each_image) {
+    ImageList list;
+    list.add("ROBOCOD.ADF", 901120);
+    list.add("GEN1440.IMG", 1474560);
+    list.add("GEN1440.HFE", 2000000);
+    list.add("Lemmings 2.img", 737280);
+    CHECK(list.addBeside("robocod.png", 20000, 7));      // any case
+    CHECK(list.addBeside("ROBOCOD.TXT", 300, 8));
+    CHECK(list.addBeside("GEN1440.PNG", 100, 9));        // both of that name
+    CHECK(list.addBeside("Lemmings 2.TXT", 50, 10));
+    CHECK(!list.addBeside("ROBO.PNG", 100, 1));          // a name's start isn't its name
+    CHECK(!list.addBeside("ROBOCOD.ADF.PNG", 100, 1));
+    CHECK(!list.addBeside("ROBOCOD.JPG", 100, 1));       // only .png and .txt
+    CHECK(!list.addBeside("ROBOCOD.PNG", 0, 1));         // an empty file is none
+    size_t robocod = list.find("ROBOCOD.ADF");
+    CHECK_EQ(list.cover(robocod).size, 20000u);
+    CHECK_EQ(list.cover(robocod).stamp, 7u);
+    CHECK_EQ(list.info(robocod).size, 300u);
+    CHECK_EQ(list.cover(list.find("GEN1440.IMG")).size, 100u);
+    CHECK_EQ(list.cover(list.find("GEN1440.HFE")).size, 100u);
+    CHECK_EQ(list.info(list.find("GEN1440.IMG")).size, 0u);
+    CHECK_EQ(list.info(list.find("Lemmings 2.img")).size, 50u);
+    // A list made again starts with none.
+    list.clear();
+    list.add("ROBOCOD.ADF", 901120);
+    CHECK_EQ(list.cover(0).size, 0u);
+}
+
+TEST(test_duo_files_say_what_is_beside) {
+    FakeDuo d;
+    d.covers[0] = std::string(300, 'x');
+    d.infos[0] = "title=Disk one\n";
+    d.infos[2] = "title=Disk three\n";
+    std::string r = ask(d, "FDQ,1,FILES");
+    CHECK(contains(r, line("FDF,1,0,3,DISK1.IMG,1440,I,CM,12c.5b3a6c21,f.5b3a6c21")));
+    CHECK(contains(r, line("FDF,1,1,3,DISK2.IMG,1440,I,-,-,-")));
+    CHECK(contains(r, line("FDF,1,2,3,DISK3.IMG,1440,I,M,-,11.5b3a6c21")));
+}
+
+// "%2C" back to ",", as the page does.
+std::string unescape(const std::string& s) {
+    std::string out;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '%' && i + 2 < s.size()) {
+            out += char(std::stoi(s.substr(i + 1, 2), nullptr, 16));
+            i += 2;
+        } else {
+            out += s[i];
+        }
+    }
+    return out;
+}
+
+// INFO's reply as key -> value, a key's sentences joined, values unescaped.
+std::map<std::string, std::string> infoOf(const std::string& reply) {
+    std::map<std::string, std::string> kv;
+    for (size_t at = 0; (at = reply.find("$FDI,1,", at)) != std::string::npos; ++at) {
+        size_t star = reply.find('*', at);
+        std::string body = reply.substr(at + 7, star - at - 7);
+        size_t comma = body.find(',');
+        CHECK(body.find(',', comma + 1) == std::string::npos);  // the value holds no comma
+        kv[body.substr(0, comma)] += body.substr(comma + 1);
+    }
+    for (auto& [k, v] : kv) v = unescape(v);
+    return kv;
+}
+
+TEST(test_duo_info) {
+    FakeDuo d;
+    std::string long_text(400, 'a');
+    long_text[150] = ',';
+    long_text[399] = '%';
+    d.infos[1] = "# My disk\r\n"
+                 "Title = James Pond 2: Robocod \r\n"
+                 "\r\n"
+                 "description=Fish, in a toy factory. 100% fun*$\r\n"
+                 "; a comment\r\n"
+                 "publisher=Millennium\r\n"
+                 "year=1991\n"
+                 "notes=" + long_text + "\n"
+                 "caf\xC3\xA9=no\n"            // a key that isn't plain: left out
+                 "artist=Caf\xC3\xA9\n"
+                 "empty=\n"
+                 "no equals sign\n";
+    std::string r = ask(d, "FDQ,1,INFO,disk2.img", duo::LINK);
+    auto kv = infoOf(r);
+    CHECK_STR(kv["title"], "James Pond 2: Robocod");
+    CHECK_STR(kv["description"], "Fish, in a toy factory. 100% fun*$");
+    CHECK_STR(kv["publisher"], "Millennium");
+    CHECK_STR(kv["year"], "1991");
+    CHECK_STR(kv["notes"], long_text);  // in several sentences, joined
+    CHECK_STR(kv["artist"], "Caf\xC3\xA9");
+    CHECK(kv.count("empty") == 1 && kv["empty"].empty());
+    CHECK_EQ(kv.size(), 7u);
+    CHECK(contains(r, line("FDI,1,year,1991")));
+    CHECK(r.size() >= 2 && r.compare(r.size() - line("FDK,1,INFO,OK,").size(), std::string::npos, line("FDK,1,INFO,OK,")) == 0);
+    // Every sentence fits SynthWifi's 160 characters.
+    for (size_t at = 0, end; (end = r.find('\n', at)) != std::string::npos; at = end + 1) CHECK(end - at <= 158);
+
+    CHECK_STR(ask(d, "FDQ,1,INFO,DISK2.IMG", 0), line("FDK,1,INFO,ERR,link"));  // not through the mailbox
+    CHECK_STR(ask(d, "FDQ,1,INFO,NOPE.IMG", duo::LINK), line("FDK,1,INFO,ERR,notfound"));
+    CHECK_STR(ask(d, "FDQ,1,INFO,DISK1.IMG", duo::LINK), line("FDK,1,INFO,ERR,none"));
+    d.busy = true;
+    CHECK_STR(ask(d, "FDQ,1,INFO,DISK2.IMG", duo::LINK), line("FDK,1,INFO,ERR,busy"));
+}
+
+std::string unbase64(const std::string& s) {
+    static const std::string ABC = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    uint32_t v = 0;
+    int bits = 0;
+    for (char c : s) {
+        if (c == '=') break;
+        v = v << 6 | uint32_t(ABC.find(c));
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out += char(v >> bits & 0xFF);
+        }
+    }
+    return out;
+}
+
+TEST(test_link_sends_a_cover_in_pieces) {
+    FakeDuo d;
+    std::string png;
+    for (int i = 0; i < 3001; ++i) png += char(i * 7 + (i >> 8));
+    d.covers[2] = png;
+    duo::Link link(d);
+    // As SynthWifi asks: from 0, then from where each reply ended.
+    std::string got;
+    unsigned asks = 0;
+    while (got.size() < png.size() && asks < 10) {
+        ++asks;
+        std::string r = linkSay(link, line(("FDQ,1,COVER,DISK3.IMG," + std::to_string(got.size())).c_str()));
+        CHECK(contains(r, crlf("FDK,1,COVER,OK,")));
+        size_t before = got.size();
+        for (size_t at = 0; (at = r.find("$FDB,1,", at)) != std::string::npos; ++at) {
+            size_t star = r.find('*', at);
+            std::string body = r.substr(at + 7, star - at - 7);
+            size_t c1 = body.find(','), c2 = body.find(',', c1 + 1);
+            CHECK_EQ(std::stoul(body.substr(0, c1)), got.size());          // in order, none missed
+            CHECK_EQ(std::stoul(body.substr(c1 + 1, c2 - c1 - 1)), 3001ul);
+            CHECK(star - at <= 155);                                       // within SynthWifi's 160
+            got += unbase64(body.substr(c2 + 1));
+        }
+        CHECK(got.size() > before);
+    }
+    CHECK(got == png);
+    CHECK(asks >= 3);
+    // Asked past its end: none, its size.
+    CHECK(contains(linkSay(link, line("FDQ,1,COVER,DISK3.IMG,3001")), crlf("FDB,1,3001,3001,")));
+    CHECK(contains(linkSay(link, line("FDQ,1,COVER,DISK1.IMG,0")), crlf("FDK,1,COVER,ERR,none")));
+    CHECK_STR(ask(d, "FDQ,1,COVER,DISK3.IMG,0", 0), line("FDK,1,COVER,ERR,link"));
 }
 
 TEST(test_link_ignores_what_isnt_a_sentence) {
@@ -575,6 +754,10 @@ void runMailboxTests() {
     RUN(test_mailbox_with_no_disk_in);
     RUN(test_link_answers_as_the_mailbox_does);
     RUN(test_link_sends_every_file);
+    RUN(test_image_list_finds_what_is_beside_each_image);
+    RUN(test_duo_files_say_what_is_beside);
+    RUN(test_duo_info);
+    RUN(test_link_sends_a_cover_in_pieces);
     RUN(test_link_ignores_what_isnt_a_sentence);
     RUN(test_link_holds_a_request_while_replying);
     RUN(test_link_announces_changes);

@@ -36,12 +36,27 @@ public:
     }
     uint32_t len() const { return len_; }
     bool full() const { return full_; }
+    // Keeps `n` bytes back for what must come last (the acknowledgement),
+    // until release().
+    void reserve(uint32_t n) { held_ = n < cap_ - len_ ? n : cap_ - len_; cap_ -= held_; }
+    void release() { cap_ += held_; held_ = 0; }
 
 private:
     char* out_;
     uint32_t cap_;
     uint32_t len_ = 0;
+    uint32_t held_ = 0;
     bool full_ = false;
+};
+
+// An image's cover or info tag for FILES: <size>.<stamp> in hex, or "-".
+struct Tag {
+    explicit Tag(const ImageList::Beside& b) {
+        if (b.size) std::snprintf(text, sizeof text, "%lx.%lx", static_cast<unsigned long>(b.size),
+                                  static_cast<unsigned long>(b.stamp));
+        else std::strcpy(text, "-");
+    }
+    char text[20];
 };
 
 struct Clean {
@@ -123,8 +138,11 @@ void files(Duo& duo, const sentence::Parsed& p, Reply& r) {
     }
     for (size_t i = from; i < count; ++i) {
         Clean name(duo.imageName(i));
-        if (!r.addf("FDF,1,%u,%u,%s,%u,%c", unsigned(i), unsigned(count), name.text, unsigned(duo.imageKB(i)),
-                    imageKind(name.text)))
+        ImageList::Beside cover = duo.beside(i, ImageList::Kind::Cover), info = duo.beside(i, ImageList::Kind::Info);
+        char beside[3] = "-";
+        if (cover.size || info.size) std::snprintf(beside, sizeof beside, "%s%s", cover.size ? "C" : "", info.size ? "M" : "");
+        if (!r.addf("FDF,1,%u,%u,%s,%u,%c,%s,%s,%s", unsigned(i), unsigned(count), name.text,
+                    unsigned(duo.imageKB(i)), imageKind(name.text), beside, Tag(cover).text, Tag(info).text))
             break;
     }
 }
@@ -155,6 +173,138 @@ size_t findImage(const Duo& duo, const char* name) {
     for (size_t i = 0; i < duo.imageCount(); ++i)
         if (strcasecmp(duo.imageName(i), name) == 0) return i;
     return duo.imageCount();
+}
+
+// ---- an image's info and cover, for SynthWifi's pages ----------------------
+
+constexpr uint32_t INFO_MAX = 1536;         // of a .TXT: what fits a reply, escaped
+constexpr uint32_t INFO_CHUNK = 100;        // escaped characters of a value in one sentence
+constexpr uint32_t COVER_LINE = 96;         // bytes of cover a sentence: 128 in base64
+constexpr uint32_t COVER_LINES = 12;        // a reply's worth on the link (2 KB)
+constexpr uint32_t ACK_ROOM = 32;           // kept for the $FDK at the end
+
+// The image a request names, after checking it may be answered here: or an
+// acknowledgement of why not, and count().
+size_t besideImage(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r, const char* what,
+                   ImageList::Kind kind) {
+    size_t none = duo.imageCount();
+    if (drive != LINK) {
+        ack(r, what, "link");  // it reads the card: not in the middle of the PC's write
+        return none;
+    }
+    size_t i = p.count > 3 ? findImage(duo, Field(p, 3).text) : none;
+    if (i == none) {
+        ack(r, what, "notfound");
+    } else if (!duo.beside(i, kind).size) {
+        ack(r, what, "none");
+        i = none;
+    }
+    return i;
+}
+
+// A byte as it goes in an INFO value: itself, or %XX for the sentence's own
+// characters, `%`, controls and anything past ASCII (so a value split across
+// sentences never splits a character).
+size_t escapeByte(uint8_t c, char* out) {
+    if (c < 0x20 || c >= 0x7F || c == ',' || c == '*' || c == '$' || c == '%') {
+        std::snprintf(out, 4, "%%%02X", c);
+        return 3;
+    }
+    out[0] = char(c);
+    out[1] = 0;
+    return 1;
+}
+
+void info(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
+    size_t i = besideImage(duo, drive, p, r, "INFO", ImageList::Kind::Info);
+    if (i == duo.imageCount()) return;
+    static char text[INFO_MAX];  // off core 0's stack
+    uint32_t got = 0;
+    const char* why = duo.readBeside(i, ImageList::Kind::Info, 0, reinterpret_cast<uint8_t*>(text), INFO_MAX, got);
+    if (why) return ack(r, "INFO", why);
+    r.reserve(ACK_ROOM);
+    for (uint32_t at = 0; at < got && !r.full();) {
+        uint32_t end = at;
+        while (end < got && text[end] != '\n') ++end;
+        // One line: key=value, both trimmed; `#` or `;` starts a comment line.
+        uint32_t a = at, b = end;
+        at = end + 1;
+        while (a < b && (text[a] == ' ' || text[a] == '\t')) ++a;
+        while (b > a && (text[b - 1] == '\r' || text[b - 1] == ' ' || text[b - 1] == '\t')) --b;
+        if (a == b || text[a] == '#' || text[a] == ';') continue;
+        const void* eq = std::memchr(text + a, '=', b - a);
+        if (!eq) continue;
+        uint32_t k_end = uint32_t(static_cast<const char*>(eq) - text), v = k_end + 1;
+        while (k_end > a && (text[k_end - 1] == ' ' || text[k_end - 1] == '\t')) --k_end;
+        while (v < b && (text[v] == ' ' || text[v] == '\t')) ++v;
+        char key[25];
+        uint32_t k = 0;
+        bool ok = k_end > a && k_end - a < sizeof key;
+        for (uint32_t c = a; ok && c < k_end; ++c) {
+            char ch = char(text[c] | 0x20);
+            ok = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+            key[k++] = ch;
+        }
+        if (!ok) continue;
+        key[k] = 0;
+        // The value, escaped, in sentences of INFO_CHUNK characters or fewer.
+        char chunk[INFO_CHUNK + 4];
+        size_t n = 0;
+        bool sent = false;
+        for (uint32_t c = v; c < b; ++c) {
+            char unit[4];
+            size_t u = escapeByte(uint8_t(text[c]), unit);
+            if (n + u > INFO_CHUNK) {
+                chunk[n] = 0;
+                if (!r.addf("FDI,1,%s,%s", key, chunk)) break;
+                sent = true;
+                n = 0;
+            }
+            std::memcpy(chunk + n, unit, u);
+            n += u;
+        }
+        chunk[n] = 0;
+        if (n || !sent) r.addf("FDI,1,%s,%s", key, chunk);
+    }
+    r.release();
+    ack(r, "INFO", nullptr);
+}
+
+void base64(const uint8_t* in, uint32_t n, char* out) {
+    static const char ABC[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    uint32_t o = 0;
+    for (uint32_t i = 0; i < n; i += 3) {
+        uint32_t v = uint32_t(in[i]) << 16 | (i + 1 < n ? uint32_t(in[i + 1]) << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
+        out[o++] = ABC[v >> 18 & 63];
+        out[o++] = ABC[v >> 12 & 63];
+        out[o++] = i + 1 < n ? ABC[v >> 6 & 63] : '=';
+        out[o++] = i + 2 < n ? ABC[v & 63] : '=';
+    }
+    out[o] = 0;
+}
+
+void cover(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
+    size_t i = besideImage(duo, drive, p, r, "COVER", ImageList::Kind::Cover);
+    if (i == duo.imageCount()) return;
+    uint32_t size = duo.beside(i, ImageList::Kind::Cover).size;
+    uint32_t offset = p.count > 4 ? uint32_t(std::strtoul(Field(p, 4).text, nullptr, 10)) : 0;
+    if (offset >= size) {
+        r.addf("FDB,1,%lu,%lu,", static_cast<unsigned long>(size), static_cast<unsigned long>(size));
+        return ack(r, "COVER", nullptr);
+    }
+    static uint8_t bytes[COVER_LINE * COVER_LINES];  // off core 0's stack
+    uint32_t want = size - offset < sizeof bytes ? size - offset : uint32_t(sizeof bytes), got = 0;
+    const char* why = duo.readBeside(i, ImageList::Kind::Cover, offset, bytes, want, got);
+    if (why) return ack(r, "COVER", why);
+    r.reserve(ACK_ROOM);
+    for (uint32_t at = 0; at < got; at += COVER_LINE) {
+        char text[COVER_LINE / 3 * 4 + 1];
+        base64(bytes + at, got - at < COVER_LINE ? got - at : COVER_LINE, text);
+        if (!r.addf("FDB,1,%lu,%lu,%s", static_cast<unsigned long>(offset + at), static_cast<unsigned long>(size), text))
+            break;
+    }
+    r.release();
+    ack(r, "COVER", nullptr);
 }
 
 void change(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
@@ -214,6 +364,10 @@ uint32_t answer(Duo& duo, unsigned drive, const char* request, uint32_t n, char*
             packs(duo, r);
         else if (p.is(2, "SETTINGS"))
             settingsList(duo, r);
+        else if (p.is(2, "INFO"))
+            info(duo, drive, p, r);
+        else if (p.is(2, "COVER"))
+            cover(duo, drive, p, r);
         else
             ack(r, Field(p, 2).text, "unknown");
     } else if (p.is(0, "FDC")) {

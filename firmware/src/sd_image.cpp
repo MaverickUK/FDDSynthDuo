@@ -146,6 +146,18 @@ bool mount() {
         }
         f.close();
     }
+    // Then the files beside them: each image's cover (.PNG) and info (.TXT),
+    // by the image's name less its extension (ImageList::addBeside).
+    root.rewind();
+    while (f.openNext(&root, O_RDONLY)) {
+        char name[ImageList::NAME];
+        ImageList::Kind kind;
+        uint16_t date = 0, time = 0;
+        if (!f.isDir() && f.getName(name, sizeof name) && ImageList::besideKind(name, kind) &&
+            f.getModifyDateTime(&date, &time))
+            s_images.addBeside(name, uint32_t(f.fileSize()), uint32_t(date) << 16 | time);
+        f.close();
+    }
     root.close();
     s_packs.clear();
     FsFile dir;
@@ -287,6 +299,21 @@ bool loadPack(synth::Pack& pack, size_t index, size_t max_bytes) {
 }
 
 const char* name(unsigned drive) { return drive < bus::MAX_DRIVES ? s_sources[drive].name : ""; }
+
+int readBeside(size_t index, ImageList::Kind kind, uint32_t offset, uint8_t* out, uint32_t cap) {
+    if (index >= s_images.count()) return -1;
+    // The image's name less its extension, then .png or .txt: FAT finds it in any case.
+    char path[ImageList::NAME + 2] = "/";
+    std::strncat(path, s_images.name(index), ImageList::NAME - 1);
+    char* dot = std::strrchr(path, '.');
+    if (!dot || size_t(dot - path) + 5 > sizeof path) return -1;
+    std::strcpy(dot, kind == ImageList::Kind::Cover ? ".png" : ".txt");
+    FsFile f;
+    if (!f.open(path, O_RDONLY)) return -1;
+    int n = f.seekSet(offset) ? f.read(out, cap) : -1;
+    f.close();
+    return n;
+}
 bool contiguous(unsigned drive) { return drive < bus::MAX_DRIVES && s_sources[drive].file.isContiguous(); }
 
 }  // namespace sd_image

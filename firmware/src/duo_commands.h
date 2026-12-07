@@ -5,10 +5,26 @@
 // Requests (`$FDQ` asks, `$FDC` changes) and their replies:
 //   FDQ,1,STATUS          one $FDV,1,<key>,<value> per value (`mailbox`: the
 //                         drive asked through, or `link`)
-//   FDQ,1,FILES[,<from>]  $FDF,1,<index>,<count>,<name>,<KB>,<kind> per image
-//                         from image <from> (0 if left out), as many as fit;
-//                         SynthMinder asks again from the next. Kind: I a
-//                         sector image, H a flux image (HFE), A an Amiga disk
+//   FDQ,1,FILES[,<from>]  $FDF,1,<index>,<count>,<name>,<KB>,<kind>,<beside>,
+//                         <cover tag>,<info tag> per image from image <from>
+//                         (0 if left out), as many as fit; SynthMinder asks
+//                         again from the next. Kind: I a sector image, H a
+//                         flux image (HFE), A an Amiga disk. Beside: C if the
+//                         card has its cover (<name less extension>.PNG), M
+//                         if its info (.TXT), both, or -; a tag is the file's
+//                         size and stamp in hex, <size>.<stamp>, or -
+//   FDQ,1,INFO,<name>     $FDI,1,<key>,<value> per line of the image's .TXT
+//                         (key=value; keys in lower case), values %-escaped
+//                         (%2C for `,`, %2A `*`, %24 `$`, %25 `%`); a value
+//                         too long for one sentence comes in several, the
+//                         same key each, to be joined. Then $FDK,1,INFO,OK,
+//   FDQ,1,COVER,<name>,<offset>  $FDB,1,<offset>,<size>,<base64> per 96
+//                         bytes of the image's .PNG from <offset>, as many as
+//                         fit; then $FDK,1,COVER,OK, (asked again from where
+//                         the last ended, until <size>)
+//   INFO and COVER read the card: they're answered only on SynthWifi's link
+//   (ERR,link through the mailbox), and only with the drives idle (ERR,busy:
+//   ask again). ERR,notfound: no such image; ERR,none: it has no such file.
 //   FDQ,1,PACKS           $FDP,1,<index>,<count>,<name> per sample pack
 //   FDQ,1,SETTINGS        $FDS,1,<key>,<next>,<now> per setting SET changes
 //   FDC,1,INSERT,<A|B>,<name>  the disk into that drive, as the front panel
@@ -27,6 +43,7 @@
 #include <cstdint>
 
 #include "ibm_track.h"
+#include "image_list.h"
 #include "mailbox.h"
 
 namespace duo {
@@ -64,6 +81,12 @@ public:
     virtual uint32_t imageKB(size_t index) const = 0;
     virtual size_t settingCount() const = 0;
     virtual Setting setting(size_t index) const = 0;
+    // An image's cover and info beside it on the card (ImageList::Beside).
+    virtual ImageList::Beside beside(size_t image, ImageList::Kind kind) const = 0;
+    // Up to `cap` bytes of one from `offset` into `out`, `got` saying how
+    // many: nullptr, or the reason not (busy: the drives are in use; card).
+    virtual const char* readBeside(size_t image, ImageList::Kind kind, uint32_t offset, uint8_t* out, uint32_t cap,
+                                   uint32_t& got) = 0;
 
     // `asked_on`: the drive the request came through. A swap of that drive
     // waits until the head leaves the mailbox, so the PC can read the reply.
