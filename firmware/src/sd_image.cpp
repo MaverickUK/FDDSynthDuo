@@ -314,6 +314,127 @@ int readBeside(size_t index, ImageList::Kind kind, uint32_t offset, uint8_t* out
     f.close();
     return n;
 }
+
+// ---- files from SynthWifi ----------------------------------------------------------
+
+static int s_added = -1;
+
+int takeAdded() {
+    int at = s_added;
+    s_added = -1;
+    return at;
+}
+
+class CardStore final : public duo::Upload::Store {
+public:
+    const char* begin(const char* name, uint32_t size, bool over) override {
+        if (file_.isOpen()) file_.close();  // one that never ended
+        if (ImageList::imageName(name)) {
+            // A sector image is known by its size (or IMG.CFG); a flux image
+            // by its header, once it's in.
+            ibm::Format fmt;
+            if (!ImageList::hfeName(name) && !formatOf(name, size, fmt, false)) return "format";
+            for (unsigned d = 0; d < bus::MAX_DRIVES; ++d)
+                if (s_sources[d].file.isOpen() && strcasecmp(s_sources[d].name, name) == 0) return "inuse";
+            if (s_images.full() && s_images.find(name) == s_images.count()) return "many";
+        } else if (!s_images.hasImageFor(name)) {
+            return "noimage";
+        }
+        FsFile old;
+        if (old.open(name, O_RDONLY)) {
+            bool dir = old.isDir(), read_only = old.isReadOnly();
+            old.close();
+            if (dir) return "name";
+            if (!over) return "exists";
+            if (read_only) return "readonly";
+        }
+        if (!file_.open(TEMP, O_RDWR | O_CREAT | O_TRUNC)) return "card";
+        // In one run of clusters if there is one: an image loads fastest then.
+        allocated_ = file_.preAllocate(size);
+        std::strcpy(name_, name);
+        return nullptr;
+    }
+
+    const char* write(const uint8_t* data, uint32_t n) override {
+        if (file_.write(data, n) == n) return nullptr;
+        file_.close();
+        s_sd.remove(TEMP);
+        return allocated_ ? "card" : "full";
+    }
+
+    const char* finish(uint32_t stamp) override {
+        if (ImageList::hfeName(name_)) {
+            uint8_t block0[64];
+            hfe::Header h;
+            if (!file_.seekSet(0) || file_.read(block0, sizeof block0) != int(sizeof block0) ||
+                hfe::parseHeader(block0, sizeof block0, h)) {
+                file_.close();
+                s_sd.remove(TEMP);
+                return "format";
+            }
+        }
+        if (stamp) {  // the board has no clock: the browser's
+            uint32_t date = stamp >> 16, time = stamp & 0xFFFF;
+            file_.timestamp(T_WRITE, uint16_t(FS_YEAR(date)), FS_MONTH(date), FS_DAY(date), FS_HOUR(time),
+                            FS_MINUTE(time), FS_SECOND(time));
+        }
+        uint32_t size = uint32_t(file_.fileSize());
+        uint16_t date = 0, time = 0;
+        file_.getModifyDateTime(&date, &time);
+        if (!file_.close()) return "card";
+        // One being replaced steps aside first, so there's always a whole file under one name or the other.
+        s_sd.remove(ASIDE);
+        bool replacing = s_sd.exists(name_);
+        if (replacing && !s_sd.rename(name_, ASIDE)) return "card";
+        if (!s_sd.rename(TEMP, name_)) {
+            if (replacing) s_sd.rename(ASIDE, name_);
+            return "card";
+        }
+        if (replacing) s_sd.remove(ASIDE);
+        list(size, uint32_t(date) << 16 | time);
+        Serial.printf("# SynthWifi sent %s, %lu bytes%s\n", name_, static_cast<unsigned long>(size),
+                      replacing ? ", replacing it" : "");
+        return nullptr;
+    }
+
+private:
+    static constexpr const char* TEMP = "UPLOAD.TMP";
+    static constexpr const char* ASIDE = "REPLACED.TMP";
+
+    // The new file into images().
+    void list(uint32_t size, uint32_t stamp) {
+        if (!ImageList::imageName(name_)) {
+            s_images.addBeside(name_, size, stamp);
+            return;
+        }
+        size_t at = s_images.find(name_);
+        if (at < s_images.count()) {
+            s_images.replace(at, name_, size);
+            return;
+        }
+        if (!s_images.add(name_, size)) return;
+        s_added = int(s_images.find(name_));
+        // A cover and info already on the card for it (another image's of the same name).
+        for (const char* ext : {".PNG", ".TXT"}) {
+            char beside[ImageList::NAME];
+            std::strcpy(beside, name_);
+            std::strcpy(std::strrchr(beside, '.'), ext);  // every image's extension is four characters
+            FsFile f;
+            uint16_t date = 0, time = 0;
+            if (f.open(beside, O_RDONLY) && !f.isDir() && f.getModifyDateTime(&date, &time))
+                s_images.addBeside(beside, uint32_t(f.fileSize()), uint32_t(date) << 16 | time);
+            f.close();
+        }
+    }
+
+    FsFile file_;
+    char name_[ImageList::NAME] = "";
+    bool allocated_ = false;
+};
+
+static CardStore s_store;
+duo::Upload::Store& uploads() { return s_store; }
+
 bool contiguous(unsigned drive) { return drive < bus::MAX_DRIVES && s_sources[drive].file.isContiguous(); }
 
 }  // namespace sd_image

@@ -17,7 +17,8 @@
 // changed, unasked, as `$FDE,1,<key>,<value>` (`-` for a key that went, such
 // as a_format at an eject), so the pages follow the encoder, the panel and
 // the PC. A change to SETTINGS sends `$FDE,1,settings,changed`. Never inside
-// a reply: they wait until it has gone, and a request waits for them.
+// a reply: they wait until it has gone, and a request waits for them. A file
+// put on the card sends `$FDE,1,files,changed`.
 // Before that, once, as soon as it runs: `$FDE,1,started,<firmware>`, so a
 // page left open across a restart asks for everything again.
 //
@@ -35,7 +36,7 @@ namespace duo {
 
 class Link {
 public:
-    static constexpr uint32_t LINE_MAX = 160;
+    static constexpr uint32_t LINE_MAX = 1100;  // a DATA: 1,024 characters of base64 (duo_upload.h)
     static constexpr uint32_t REPLY_MAX = 4096;  // a reply of 2 KB: FILES's 50 images or so; SynthWifi asks for the rest
     static constexpr uint32_t WATCH_MS = 250;
     static constexpr size_t VALUES_MAX = 24;  // STATUS has 18 with two drives
@@ -92,6 +93,7 @@ private:
     char scratch_[1024] = {};
     char settings_[512] = {};
     uint32_t settings_len_ = 0;
+    uint32_t card_changes_ = 0;
 };
 
 }  // namespace duo

@@ -117,6 +117,12 @@ public:
     void remoteVolume(int percent, uint32_t now_ms);
     void remoteSwap(uint8_t drive, uint32_t now_ms);
     void remotePack(uint32_t now_ms);
+    // An image added to the list at `index` (SynthWifi sent it): those from
+    // there on moved down one, and the selection with them.
+    void imageAdded(size_t index) {
+        if (screen_ == Screen::Disks && selection_ != EJECT && selection_ >= index) ++selection_;
+        if (swap_pending_ && swap_to_ >= index) ++swap_to_;
+    }
 
     // Requests for the firmware; each is handed over once.
     bool takeSwap(size_t& image) {

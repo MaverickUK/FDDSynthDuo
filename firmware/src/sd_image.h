@@ -13,6 +13,7 @@
 #include <cstdint>
 
 #include "bus.h"
+#include "duo_upload.h"
 #include "image_list.h"
 #include "synth.h"
 #include "track_source.h"
@@ -39,6 +40,13 @@ bool contiguous(unsigned drive = 0);
 // Up to `cap` bytes from `offset` of image `index`'s cover (.png) or info
 // (.txt) beside it (ImageList::Beside). The bytes read, or -1.
 int readBeside(size_t index, ImageList::Kind kind, uint32_t offset, uint8_t* out, uint32_t cap);
+
+// Where a file sent over SynthWifi's link goes (duo_upload.h): UPLOAD.TMP
+// until it's all in, then its own name, and into images().
+duo::Upload::Store& uploads();
+// Where in the list the last upload added an image, once: those from there on
+// moved down one. Or -1: it added none (it replaced one, or was a cover or info).
+int takeAdded();
 
 // The FDD Synth's sample packs: the folders under /samples (mount() lists them).
 const PackList& packs();

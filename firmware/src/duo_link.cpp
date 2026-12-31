@@ -134,11 +134,13 @@ void Link::watch() {
             }
         }
         if (sn != settings_len_ || std::memcmp(scratch_, settings_, sn) != 0) event("settings,changed");
+        if (duo_.cardChanges() != card_changes_) event("files,changed");
     }
     std::memcpy(seen_, now_, sizeof seen_);
     seen_count_ = count;
     std::memcpy(settings_, scratch_, sn);
     settings_len_ = sn;
+    card_changes_ = duo_.cardChanges();
     watching_ = true;
 }
 

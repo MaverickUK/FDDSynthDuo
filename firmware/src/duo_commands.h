@@ -33,6 +33,20 @@
 //   FDC,1,VOL,<0-100>
 //   FDC,1,SET,<key>,<value>    into FDDSYNTH.CFG, from the next power-on (a
 //                              value may hold commas: `drive`'s `a,b`)
+//   FDC,1,PUT,<name>,<size>,<new|over>[,<stamp>]  a file for the card follows
+//                              (duo_upload.h): an image, or the .PNG or .TXT
+//                              beside one; `over` may replace it. <stamp>:
+//                              its FAT date and time in hex (Beside::stamp)
+//   FDC,1,DATA,<offset>,<base64>  the next piece, up to 768 bytes. OK's last
+//                              field is how much has arrived
+//   FDC,1,END,<CRC-32 in hex>  that's all of it: checked, and it takes its name
+//   PUT, DATA and END write the card: as INFO and COVER, only on SynthWifi's
+//   link, and only with the drives idle (ERR,busy: ask again, nothing lost).
+//   PUT's reasons: name, size, exists, inuse (that disk is in a drive),
+//   format (not a size or header the drive knows), noimage (a .PNG or .TXT
+//   with no image), many (the list is full), full (the card is), card.
+//   DATA's: nofile (no PUT), offset, size, base64, card. END's: nofile,
+//   short, crc, format, card.
 // Each change answers $FDK,1,<what>,OK, or $FDK,1,<what>,ERR,<reason>.
 // A request that isn't a sentence: $FDK,1,REQUEST,ERR,invalid; one it
 // doesn't know: $FDK,1,<its first word>,ERR,unknown. Values never hold `,`,
@@ -99,6 +113,15 @@ public:
     // on, or a preview or a pack's loading under way; `nopack`).
     virtual const char* preview() = 0;
     virtual const char* set(const char* key, const char* value) = 0;
+
+    // A file for the card (duo_upload.h), a piece at a time: nullptr, or the
+    // reason not (busy: the drives are in use).
+    virtual const char* putStart(const char* name, uint32_t size, bool over, uint32_t stamp) = 0;
+    virtual const char* putData(uint32_t offset, const uint8_t* data, uint32_t n) = 0;
+    virtual const char* putEnd(uint32_t crc) = 0;
+    virtual uint32_t putNext() const = 0;  // how much has arrived
+    // Counts up each time a file has been put on the card.
+    virtual uint32_t cardChanges() const = 0;
 
 protected:
     ~Duo() = default;

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -91,6 +92,25 @@ public:
         last_set = std::string(key) + "=" + value;
         return std::strcmp(key, "drive") == 0 ? nullptr : "key";
     }
+    const char* putStart(const char* name, uint32_t size, bool over, uint32_t stamp) override {
+        if (busy) return "busy";
+        put = std::string(name) + " " + std::to_string(size) + (over ? " over " : " new ") + std::to_string(stamp);
+        put_bytes.clear();
+        return nullptr;
+    }
+    const char* putData(uint32_t offset, const uint8_t* data, uint32_t n) override {
+        if (busy) return "busy";
+        if (offset != put_bytes.size()) return "offset";
+        put_bytes.append(reinterpret_cast<const char*>(data), n);
+        return nullptr;
+    }
+    const char* putEnd(uint32_t crc) override {
+        put_crc = crc;
+        ++card_changes;
+        return nullptr;
+    }
+    uint32_t putNext() const override { return uint32_t(put_bytes.size()); }
+    uint32_t cardChanges() const override { return card_changes; }
 
     std::vector<std::string> images;
     std::map<size_t, std::string> covers, infos;  // by image: the files beside it
@@ -105,6 +125,8 @@ public:
     unsigned inserts = 0;
     unsigned last_asked_on = 9;
     std::string last_set;
+    std::string put, put_bytes;
+    uint32_t put_crc = 0, card_changes = 0;
 };
 
 std::string ask(duo::Duo& d, const char* body, unsigned drive = 0) {
@@ -771,6 +793,53 @@ TEST(test_link_holds_a_request_while_replying) {
     CHECK_EQ(d.vol, 20);
 }
 
+TEST(test_link_takes_a_file_for_the_card) {
+    FakeDuo d;
+    auto link = std::make_unique<duo::Link>(d);
+    auto say = [&](const char* body) {
+        char out[1200];
+        return linkSay(*link, std::string(out, sentence::make(body, std::strlen(body), out, sizeof out)));
+    };
+    CHECK_STR(say("FDC,1,PUT,A GAME.IMG,1474560,new,5B9F1234"), crlf("FDK,1,PUT,OK,"));
+    CHECK_STR(d.put, "A GAME.IMG 1474560 new " + std::to_string(0x5B9F1234));
+    CHECK_STR(say("FDC,1,DATA,0,SGVsbG8="), crlf("FDK,1,DATA,OK,5"));
+    CHECK_STR(say("FDC,1,DATA,5,IQ=="), crlf("FDK,1,DATA,OK,6"));
+    CHECK_STR(d.put_bytes, "Hello!");
+    CHECK_STR(say("FDC,1,DATA,9,IQ=="), crlf("FDK,1,DATA,ERR,offset"));
+    for (const char* bad : {"FDC,1,DATA,6,", "FDC,1,DATA,6", "FDC,1,DATA,6,abc", "FDC,1,DATA,6,a=bc", "FDC,1,DATA,6,ab-c",
+                            "FDC,1,DATA,6,===="})
+        CHECK_STR(say(bad), crlf("FDK,1,DATA,ERR,base64"));
+    // The longest: 768 bytes.
+    d.put_bytes.clear();
+    CHECK_STR(say(("FDC,1,DATA,0," + std::string(1024, 'A')).c_str()), crlf("FDK,1,DATA,OK,768"));
+    CHECK(d.put_bytes == std::string(768, 0));
+    CHECK_STR(say(("FDC,1,DATA,768," + std::string(1028, 'A')).c_str()), crlf("FDK,1,DATA,ERR,base64"));
+    d.busy = true;  // the PC is using a drive
+    CHECK_STR(say("FDC,1,DATA,768,IQ=="), crlf("FDK,1,DATA,ERR,busy"));
+    CHECK_STR(say("FDC,1,END,cbf43926"), crlf("FDK,1,END,OK,"));
+    CHECK_EQ(d.put_crc, 0xCBF43926u);
+    CHECK_STR(say("FDC,1,END,xyz"), crlf("FDK,1,END,ERR,value"));
+    CHECK_STR(say("FDC,1,PUT,A.IMG"), crlf("FDK,1,PUT,ERR,name"));
+    CHECK_STR(say("FDC,1,PUT,A.IMG,lots,new"), crlf("FDK,1,PUT,ERR,size"));
+    // Never through the mailbox: it's in the middle of the PC's write.
+    CHECK_STR(ask(d, "FDC,1,PUT,A.IMG,1474560,new"), line("FDK,1,PUT,ERR,link"));
+    CHECK_STR(ask(d, "FDC,1,DATA,0,IQ=="), line("FDK,1,DATA,ERR,link"));
+}
+
+TEST(test_link_announces_a_file_put_on_the_card) {
+    FakeDuo d;
+    auto link = std::make_unique<duo::Link>(d);
+    link->watch();
+    linkSay(*link, line("FDQ,1,STATUS"));
+    link->watch();
+    CHECK_STR(linkSay(*link, ""), "");
+    linkSay(*link, line("FDC,1,END,0"));
+    link->watch();
+    CHECK_STR(linkSay(*link, ""), crlf("FDE,1,files,changed"));
+    link->watch();
+    CHECK_STR(linkSay(*link, ""), "");
+}
+
 }  // namespace
 
 void runMailboxTests() {
@@ -801,4 +870,6 @@ void runMailboxTests() {
     RUN(test_link_holds_a_request_while_replying);
     RUN(test_link_announces_changes);
     RUN(test_link_never_announces_inside_a_reply);
+    RUN(test_link_takes_a_file_for_the_card);
+    RUN(test_link_announces_a_file_put_on_the_card);
 }
