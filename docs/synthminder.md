@@ -68,6 +68,9 @@ Each is a sentence in the HDD Synth's format: `$BODY*CS`, with CS the XOR of BOD
 | `FDC,1,VOL,<0-100>` | `$FDK,1,VOL,OK,` |
 | `FDC,1,PREVIEW` | `$FDK,1,PREVIEW,OK,`, and the speaker plays the pack's sounds for a few seconds: the spin-up, clicks, seeks and a knock at the stop while it spins, the spin-down, over within 5 s (`sound_test::PREVIEW`; from 0.25.0-dev.17). `ERR,busy` while a drive is in use or its motor on, a preview plays or a pack loads; `ERR,nopack` with none loaded |
 | `FDC,1,SET,<key>,<value>` | `$FDK,1,SET,OK,`: into FDDSYNTH.CFG once the drive is idle, from the next power-on. The value may hold commas (`drive`'s `a,b`): the fields after the key are joined again. `-` clears `device0` or `device1` (the drive then starts with the last disk in) |
+| `FDC,1,PUT,<name>,<size>,<new\|over>[,<stamp>]` | `$FDK,1,PUT,OK,`: a file for the card follows (below). SynthWifi's link only, as are the next two |
+| `FDC,1,DATA,<offset>,<base64>` | `$FDK,1,DATA,OK,<arrived>`: the next piece of it, up to 768 bytes; `<arrived>` is how much has come in all |
+| `FDC,1,END,<CRC-32>` | `$FDK,1,END,OK,`: that was all of it; it's checked, and takes its name on the card |
 
 **An image's cover and info** (from 0.25.0-dev.12) sit beside it on the card with its name less the extension: `ROBOCOD.ADF`'s cover is `ROBOCOD.PNG` (square, 256 by 256 or so; it crosses the link once, then the browser keeps it: 20-30 KB takes well under a second from 0.25.0-dev.13, a few seconds before), its info `ROBOCOD.TXT`, lines of `key=value` as FDDSYNTH.CFG's (`#` or `;` starts a comment), such as:
 
@@ -81,6 +84,18 @@ disk=1 of 1
 ```
 
 SynthWifi's pages show the title for the name, the cover for the drawn disk, and every key in the disk's panel; any key is kept. Images that share a name less the extension (`GEN1440.IMG`, `GEN1440.HFE`) share them. The card's root is scanned for them at power-on (`ImageList::addBeside`). INFO reads up to 1.5 KB of the file. Its values are %-escaped: `%2C` for `,`, `%2A` `*`, `%24` `$`, `%25` `%`, and controls and every byte past ASCII as `%XX` (UTF-8 stays whole when a value is split). Both read the card, so they're answered only on SynthWifi's link (through the mailbox: `ERR,link`, the PC's write being under way) and only with the drives idle (`ERR,busy`: SynthWifi asks again). `ERR,notfound`: no such image; `ERR,none`: it has no such file.
+
+**A file for the card** (from 0.25.0-dev.19): SynthWifi's pages add an image, replace one, or change its cover or info by sending the file: PUT with its name and size, DATA a piece at a time in order, then END with its CRC-32 in hex (PNG's and ZIP's). The code is `firmware/src/duo_upload.*` (host-tested in `test_upload.cpp`) and `sd_image.cpp`'s `CardStore`.
+
+- **What it takes:** an image (`.IMG`, `.IMA`, `.DSK`, `.ADF`, `.HFE`, up to 8 MB), or the `.PNG` (up to 256 KB) or `.TXT` (up to 1.5 KB, INFO's limit) of an image on the card. Nothing else, so never FDDSYNTH.CFG or IMG.CFG. The name: up to 63 printable ASCII characters, none of `\ / : * ? " < > | , $`.
+- **`new` or `over`:** `new` is refused if the name is taken (`exists`), so a page can ask first; `over` may replace it. Never the image a drive has open (`inuse`), nor a file marked read-only (`readonly`).
+- **Safe to cut short:** the pieces go to `UPLOAD.TMP`, and only a whole file with the right CRC takes its name. One being replaced steps aside as `REPLACED.TMP` while the new one is renamed: after a power cut in that moment, one or both of those hold the files. A PUT gives up an upload that never ended.
+- **Repeats:** a DATA or END whose reply SynthWifi didn't hear may be sent again; it's acknowledged, not done twice.
+- **Only with the drives idle**, as INFO and COVER are: otherwise `ERR,busy`, with nothing lost, and SynthWifi sends the piece again. So an upload waits while the PC uses a drive.
+- **`<stamp>`** is the browser's date and time as FAT keeps them, in hex (date << 16 | time): the board has no clock, and FILES's tags tell a changed cover by it.
+- The list follows at once, with no restart, and SynthWifi is told `$FDE,1,files,changed`.
+
+Reasons a file is refused: PUT's `name`, `size`, `exists`, `inuse`, `readonly`, `format` (not a size the drive knows, from IMG.CFG or its own table), `noimage` (a cover or info with no image), `many` (the list holds 64), `card`; DATA's `nofile` (no PUT before it), `offset`, `size`, `base64`, `full` (the card is), `card`; END's `nofile`, `short`, `crc`, `format` (not an HFE), `card`.
 
 STATUS's keys: `firmware`, `drives` (`A`, `AB`), `mailbox` (the drive the request came through, or `link` from SynthWifi), `volume`, `pack` and `pack_index`, then for each drive by its letter (`a_`, `b_`): `disk` (the image, `welcome`, `generated`, or `-` for none), and with a disk in, `kb`, `format` (e.g. `1440 KB MFM 300 rpm`), `cylinder`, `motor` and `protect` (`on`/`off`).
 
@@ -105,10 +120,10 @@ A request that isn't a sentence, or not version 1: `$FDK,1,REQUEST,ERR,invalid`.
 [SynthWifi](https://github.com/MaverickUK/SynthWifiPrototype), a XIAO ESP32C3 on Wi-Fi, sends these same sentences on a UART, so its pages at http://synthwifi.local show and change the drive as SynthMinder does (its `docs/link.md`). From 0.25.0-dev.9 the drive answers them there with the same code (`firmware/src/duo_link.*`, host-tested in `test_mailbox.cpp`):
 
 - **The wires (rev C):** UART1 on the spare header J14: pin 5, GPIO 40 (TX), to the XIAO's D3 (GPIO 5); pin 6, GPIO 41 (RX), to its D2 (GPIO 4); pin 1, 3V3, and pin 2, GND, power it. 1,000,000 baud, 8N1 (115200 before 0.25.0-dev.13: SynthWifi 0.5.0 tries 1 Mbaud, then 115200).
-- **A line** is a request ending in LF (a CR before it ignored), up to 160 characters. One that isn't a sentence with the right checksum is ignored, with no reply (`s`: the second number of `link=`).
+- **A line** is a request ending in LF (a CR before it ignored), up to 1,100 characters (160 before 0.25.0-dev.19). One that isn't a sentence with the right checksum is ignored, with no reply (`s`: the second number of `link=`).
 - **The reply** is the mailbox's, each sentence ending in CR LF, sent back to back. No sector limit: FILES sends every image (up to 4 KB of reply).
 - **STATUS's `mailbox`** is `link`, and an INSERT or EJECT starts at once: the request came through no drive, so there's no reply to wait for the PC to read.
-- **Changes, announced (from 0.25.0-dev.10):** once SynthWifi has sent a request, every 250 ms the drive compares STATUS's values with the last and sends each that changed, unasked: `$FDE,1,<key>,<value>` (`-` for a key that went, such as `a_format` at an eject), and `$FDE,1,settings,changed` when SETTINGS's reply changes. As soon as it runs, before any request, it sends `$FDE,1,started,<firmware>` once (from 0.25.0-dev.16): a page left open knows nothing of the restart, and asks for everything again, since the drives, the disks and the settings may differ. So the pages follow the encoder, the panel and the PC as they happen. Never inside a reply: they wait until it has gone, and a request waits for them (`Link::watch`; `s`: the third number of `link=`).
+- **Changes, announced (from 0.25.0-dev.10):** once SynthWifi has sent a request, every 250 ms the drive compares STATUS's values with the last and sends each that changed, unasked: `$FDE,1,<key>,<value>` (`-` for a key that went, such as `a_format` at an eject), and `$FDE,1,settings,changed` when SETTINGS's reply changes, and `$FDE,1,files,changed` when a file has been put on the card. As soon as it runs, before any request, it sends `$FDE,1,started,<firmware>` once (from 0.25.0-dev.16): a page left open knows nothing of the restart, and asks for everything again, since the drives, the disks and the settings may differ. So the pages follow the encoder, the panel and the PC as they happen. Never inside a reply: they wait until it has gone, and a request waits for them (`Link::watch`; `s`: the third number of `link=`).
 - **Core 0 never waits on it:** each pass of the main loop takes what arrived and tops up the UART's FIFO, so a long reply goes out over many passes, with the audio serviced between.
 
 ## To settle on a PC

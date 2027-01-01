@@ -51,6 +51,14 @@ public:
         return true;
     }
 
+    bool full() const { return count_ == MAX; }
+
+    // Image `i` replaced on the card by `name`, the same in any case.
+    void replace(size_t i, const char* name, uint32_t size) {
+        std::strcpy(entries_[i].name, name);
+        entries_[i].size = size;
+    }
+
     size_t count() const { return count_; }
     const char* name(size_t i) const { return entries_[i].name; }
     // Where `name` is (ignoring case), or count() if it isn't.
@@ -101,18 +109,28 @@ public:
         else return false;
         return true;
     }
+    // Whether image `i` is the same name as `beside` (ROBOCOD.PNG) less their extensions.
+    bool isBeside(const char* beside, size_t i) const {
+        const char* image = entries_[i].name;
+        const char* dot = std::strrchr(image, '.');
+        size_t base = std::strlen(beside) - 4;
+        return dot && size_t(dot - image) == base && strncasecmp(image, beside, base) == 0;
+    }
+    // Whether any is.
+    bool hasImageFor(const char* beside) const {
+        for (size_t i = 0; i < count_; ++i)
+            if (isBeside(beside, i)) return true;
+        return false;
+    }
     // Records `name` (ROBOCOD.PNG) for every image of the same name less its
     // extension (ROBOCOD.ADF; GEN1440.IMG and GEN1440.HFE share theirs).
     // Call once the images are added. Returns whether one was.
     bool addBeside(const char* name, uint32_t size, uint32_t stamp) {
         Kind kind;
         if (!besideKind(name, kind) || size == 0) return false;
-        size_t base = std::strlen(name) - 4;
         bool any = false;
         for (size_t i = 0; i < count_; ++i) {
-            const char* image = entries_[i].name;
-            const char* dot = std::strrchr(image, '.');
-            if (!dot || size_t(dot - image) != base || strncasecmp(image, name, base) != 0) continue;
+            if (!isBeside(name, i)) continue;
             Beside& b = kind == Kind::Cover ? entries_[i].cover : entries_[i].info;
             b.size = size;
             b.stamp = stamp;

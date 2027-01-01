@@ -265,6 +265,7 @@ void runWelcomeDiskTests();
 void runFmTests();
 void runHfeTests();
 void runMailboxTests();
+void runUploadTests();
 
 int main() {
     RUN(test_pin_layout);
@@ -301,6 +302,7 @@ int main() {
     runFmTests();
     runHfeTests();
     runMailboxTests();
+    runUploadTests();
     std::printf("\n%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

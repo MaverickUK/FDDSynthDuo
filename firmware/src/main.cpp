@@ -1330,7 +1330,42 @@ public:
         return nullptr;
     }
 
+    // A write takes milliseconds, as a read does: with the drives idle only.
+    const char* putStart(const char* name, uint32_t size, bool over, uint32_t stamp) override {
+        if (!g_card) return "card";
+        return driveIdle() ? upload_.start(name, size, over, stamp) : "busy";
+    }
+    const char* putData(uint32_t offset, const uint8_t* data, uint32_t n) override {
+        return driveIdle() ? upload_.data(offset, data, n) : "busy";
+    }
+    const char* putEnd(uint32_t crc) override {
+        if (!driveIdle()) return "busy";
+        const bool was_active = upload_.active();
+        const char* why = upload_.end(crc);
+        if (!why && was_active) ++card_changes_;
+        const int added = sd_image::takeAdded();
+        if (added >= 0) imageAdded(size_t(added));
+        return why;
+    }
+    uint32_t putNext() const override { return upload_.next(); }
+    uint32_t cardChanges() const override { return card_changes_; }
+
 private:
+    duo::Upload upload_{sd_image::uploads()};
+    uint32_t card_changes_ = 0;
+
+    // The list is in name order, so an image added moved those after it down
+    // one: everything that keeps an index into it follows.
+    static void imageAdded(size_t at) {
+        if (sd_image::images().count() == 1) return;  // the first: nothing to follow
+        for (unsigned i = 0; i < g_drive_count; ++i) {
+            if (g_drv[i].image_index >= at) ++g_drv[i].image_index;
+            if (g_drv[i].swap_from >= at) ++g_drv[i].swap_from;
+        }
+        if (g_mailbox_swap.waiting && !g_mailbox_swap.eject && g_mailbox_swap.image >= at) ++g_mailbox_swap.image;
+        panel::model().imageAdded(at);
+    }
+
     // Only these: `interface` or `cable` set wrong from the PC would lose it the drive at the next power-on.
     static constexpr size_t COUNT = 3;
     static constexpr const char* KEYS[COUNT] = {"drive", "device0", "device1"};
@@ -1362,12 +1397,12 @@ static SerialUART& LinkUart = Serial2;  // UART1
 static void beginLink() {
     LinkUart.setTX(cfg::PIN_LINK_TX);
     LinkUart.setRX(cfg::PIN_LINK_RX);
-    LinkUart.setFIFOSize(256);  // a whole request, should a pass be slow
+    LinkUart.setFIFOSize(2048);  // a whole request (a DATA is 1 KB), should a pass be slow
     LinkUart.begin(cfg::LINK_BAUD);
 }
 
 static void serviceLink() {
-    for (int i = 0; i < 256 && LinkUart.available(); ++i) g_link.take(char(LinkUart.read()));
+    for (int i = 0; i < 2048 && LinkUart.available(); ++i) g_link.take(char(LinkUart.read()));
     uint32_t n;
     const char* p = g_link.pending(n);
     uint32_t k = 0;

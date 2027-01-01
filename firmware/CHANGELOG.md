@@ -4,6 +4,17 @@ All notable changes to this firmware. The format follows [Keep a Changelog](http
 
 ## [Unreleased]
 
+## [0.25.0-dev.19] - 2026-12-31 (branch `claude/synthwifi-library`)
+
+### Added
+- **Disk images, covers and info from SynthWifi's pages:** three requests put a file on the card over the link, `FDC,1,PUT`, `DATA` and `END` ([docs/synthminder.md](../docs/synthminder.md)): a new image, one in place of another, or the `.PNG` or `.TXT` beside one. In pieces of 768 bytes to `UPLOAD.TMP`, and only a whole file with the right CRC-32 takes its name, so a cut-off upload leaves the card as it was. Never the image a drive has open, nor any file but an image, a cover or an info. Only with the drives idle (`ERR,busy`, and SynthWifi sends the piece again), as for INFO and COVER. The list takes the new image at once, no restart: the drives, a waiting swap and the panel's open list keep their place in it. `$FDE,1,files,changed` tells SynthWifi. `duo_upload.*` is host-tested (`test_upload.cpp`).
+
+### Changed
+- The link takes lines of up to 1,100 characters (was 160), and its UART buffer is 2 KB (was 256 bytes): a DATA is just over 1 KB, 10 ms at 1 Mbaud. About 4 KB more RAM.
+
+### Not tested yet
+- On a board: written and host-tested only.
+
 ## [0.25.0-dev.18] - 2026-12-07
 
 ### Fixed

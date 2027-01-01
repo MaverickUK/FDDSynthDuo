@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "duo_upload.h"
 #include "image_list.h"
 #include "sentence.h"
 
@@ -307,6 +308,66 @@ void cover(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
     ack(r, "COVER", nullptr);
 }
 
+// ---- a file for the card, from SynthWifi's pages ---------------------------
+
+// Hex digits (1-8) to a number.
+bool hex(const sentence::Parsed& p, size_t i, uint32_t& out) {
+    if (i >= p.count || !p.len[i] || p.len[i] > 8) return false;
+    out = 0;
+    for (size_t c = 0; c < p.len[i]; ++c) {
+        int d = sentence::hexDigit(p.field[i][c]);
+        if (d < 0) return false;
+        out = out << 4 | uint32_t(d);
+    }
+    return true;
+}
+
+int base64Digit(char c) {
+    if (c >= 'A' && c <= 'Z') return c - 'A';
+    if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+    if (c >= '0' && c <= '9') return c - '0' + 52;
+    return c == '+' ? 62 : c == '/' ? 63 : -1;
+}
+
+// Base64 with its padding, into `out` (room `cap`): how many bytes, or -1.
+int unbase64(const char* in, size_t n, uint8_t* out, size_t cap) {
+    if (!n || n % 4) return -1;
+    size_t pad = in[n - 1] != '=' ? 0 : in[n - 2] != '=' ? 1 : 2;
+    size_t bytes = n / 4 * 3 - pad;
+    if (bytes > cap) return -1;
+    size_t o = 0;
+    for (size_t i = 0; i < n; i += 4) {
+        uint32_t v = 0;
+        for (size_t k = 0; k < 4; ++k) {
+            int d = i + k >= n - pad ? 0 : base64Digit(in[i + k]);
+            if (d < 0) return -1;
+            v = v << 6 | uint32_t(d);
+        }
+        for (int shift = 16; shift >= 0 && o < bytes; shift -= 8) out[o++] = uint8_t(v >> shift);
+    }
+    return int(bytes);
+}
+
+void put(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r, const char* what) {
+    if (drive != LINK) return ack(r, what, "link");  // it writes the card: not in the middle of the PC's write
+    long size;
+    uint32_t v = 0;
+    if (p.is(2, "PUT")) {
+        if (p.count < 6 || p.len[3] >= ImageList::NAME) return ack(r, what, "name");
+        if (!number(p, 4, size) || size <= 0) return ack(r, what, "size");
+        if (p.count > 6 && !hex(p, 6, v)) return ack(r, what, "value");
+        return ack(r, what, duo.putStart(Field(p, 3).text, uint32_t(size), p.is(5, "over"), v));
+    }
+    if (p.is(2, "END")) return ack(r, what, hex(p, 3, v) ? duo.putEnd(v) : "value");
+    static uint8_t bytes[Upload::PIECE_MAX];  // off core 0's stack
+    long offset;
+    if (!number(p, 3, offset) || offset < 0) return ack(r, what, "offset");
+    int n = p.count == 5 ? unbase64(p.field[4], p.len[4], bytes, sizeof bytes) : -1;
+    if (n <= 0) return ack(r, what, "base64");
+    if (const char* why = duo.putData(uint32_t(offset), bytes, uint32_t(n))) return ack(r, what, why);
+    r.addf("FDK,1,%s,OK,%lu", what, static_cast<unsigned long>(duo.putNext()));
+}
+
 void change(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
     Field what(p, 2);
     if (p.is(2, "INSERT")) {
@@ -330,6 +391,7 @@ void change(Duo& duo, unsigned drive, const sentence::Parsed& p, Reply& r) {
         if (!number(p, 3, v) || v < 0 || v > 100) return ack(r, what.text, "range");
         return ack(r, what.text, duo.setVolume(int(v)));
     }
+    if (p.is(2, "PUT") || p.is(2, "DATA") || p.is(2, "END")) return put(duo, drive, p, r, what.text);
     if (p.is(2, "PREVIEW")) return ack(r, what.text, duo.preview());
     if (p.is(2, "SET")) {
         if (p.count < 5) return ack(r, what.text, "value");
